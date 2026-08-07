@@ -1104,6 +1104,219 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 
 ---
 
+## PART C (EXPANDED): OAUTH 2.0 & PKCE — AUTH FLOW DEEP DIVE
+
+> **Why this matters at senior level:** OAuth 2.0 / PKCE is the most common auth interview topic, and most engineers can only describe it at a surface level. Be able to draw the flow on a whiteboard.
+>
+> ### OAuth 2.0 Authorization Code Flow + PKCE
+>
+> PKCE (Proof Key for Code Exchange, pronounced "pixy") prevents **authorization code interception attacks** — critical for SPAs and mobile apps that can't securely store a client secret.
+>
+> #### The Problem PKCE Solves
+> ```
+> Without PKCE:
+> 1. SPA redirects user to GitHub: ?response_type=code&client_id=abc
+> 2. GitHub returns: ?code=XYZ to your redirect URI
+> 3. ❌ Malicious app registered to same URI intercepts the code!
+> 4. Malicious app exchanges code for token (no client secret needed for public clients)
+>
+> With PKCE:
+> 1. SPA generates a random "code_verifier" (cryptographically random string)
+> 2. SPA hashes it: code_challenge = BASE64URL(SHA256(code_verifier))
+> 3. Sends code_challenge to auth server (safe to expose — it's a hash)
+> 4. Auth server returns code bound to that challenge
+> 5. To exchange code for token, SPA must prove it has the original code_verifier
+> 6. Interceptor can't complete exchange without the original code_verifier ✅
+> ```
+>
+> #### Full PKCE Flow Step-by-Step
+>
+> ```typescript
+> // Step 1: Generate PKCE pair (done in the browser)
+> async function generatePKCE() {
+>   // code_verifier: cryptographically random, 43-128 chars
+>   const codeVerifier = crypto.randomUUID().replace(/-/g, '') +
+>                        crypto.randomUUID().replace(/-/g, '');
+>
+>   // code_challenge: BASE64URL(SHA256(code_verifier))
+>   const encoder = new TextEncoder();
+>   const data = encoder.encode(codeVerifier);
+>   const digest = await crypto.subtle.digest('SHA-256', data);
+>
+>   const codeChallenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
+>     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''); // URL-safe base64
+>
+>   return { codeVerifier, codeChallenge };
+> }
+>
+> // Step 2: Redirect user to authorization server
+> async function initiateLogin() {
+>   const { codeVerifier, codeChallenge } = await generatePKCE();
+>   const state = crypto.randomUUID(); // CSRF protection
+>
+>   // Store securely for later use — sessionStorage is acceptable for PKCE
+>   sessionStorage.setItem('pkce_verifier', codeVerifier);
+>   sessionStorage.setItem('oauth_state', state);
+>
+>   const params = new URLSearchParams({
+>     response_type: 'code',
+>     client_id: process.env.NEXT_PUBLIC_OAUTH_CLIENT_ID!,
+>     redirect_uri: `${window.location.origin}/api/auth/callback`,
+>     scope: 'openid profile email',
+>     state,                          // CSRF token
+>     code_challenge: codeChallenge,  // PKCE challenge
+>     code_challenge_method: 'S256',  // SHA-256 method
+>   });
+>
+>   window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
+> }
+>
+> // Step 3: Handle callback in Next.js Route Handler
+> // app/api/auth/callback/route.ts
+> export async function GET(request: NextRequest) {
+>   const { searchParams } = new URL(request.url);
+>   const code = searchParams.get('code');
+>   const state = searchParams.get('state');
+>
+>   // Validate state (CSRF check) — compare with what we stored
+>   // In real flow, state would come from a secure cookie
+>   if (!code || !state) {
+>     return NextResponse.redirect('/login?error=missing_params');
+>   }
+>
+>   // Step 4: Exchange code for tokens (server-side, secure)
+>   const codeVerifier = getCodeVerifierFromSession(state); // Retrieve stored verifier
+>
+>   const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+>     method: 'POST',
+>     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+>     body: new URLSearchParams({
+>       grant_type: 'authorization_code',
+>       client_id: process.env.OAUTH_CLIENT_ID!,
+>       client_secret: process.env.OAUTH_CLIENT_SECRET!, // Server-side only!
+>       redirect_uri: `${process.env.NEXTAUTH_URL}/api/auth/callback`,
+>       code,
+>       code_verifier: codeVerifier, // Prove we own the original verifier
+>     }),
+>   });
+>
+>   const tokens = await tokenResponse.json();
+>   // tokens: { access_token, refresh_token, id_token, expires_in }
+>
+>   // Step 5: Store tokens securely
+>   // ✅ access_token → memory or httpOnly cookie (short-lived)
+>   // ✅ refresh_token → httpOnly cookie, Secure, SameSite=Strict (long-lived)
+>   // ❌ NEVER in localStorage
+>
+>   const response = NextResponse.redirect('/dashboard');
+>   response.cookies.set('refresh_token', tokens.refresh_token, {
+>     httpOnly: true,
+>     secure: true,
+>     sameSite: 'strict',
+>     maxAge: 60 * 60 * 24 * 30, // 30 days
+>     path: '/api/auth', // Restrict to auth endpoints only
+>   });
+>
+>   return response;
+> }
+> ```
+>
+> #### Token Storage Strategy
+>
+> | Token | Storage | Why |
+> |---|---|---|
+> | `access_token` | Memory (React state) or httpOnly cookie | Short-lived (1hr); memory is XSS-safe but lost on refresh; cookie persists |
+> | `refresh_token` | httpOnly cookie only | Long-lived; must be protected from XSS; never in localStorage |
+> | `id_token` (JWT) | Memory (if needed) | Parse on server; don't store client-side if avoidable |
+>
+> #### Refresh Token Rotation
+>
+> ```typescript
+> // app/api/auth/refresh/route.ts
+> export async function POST(request: NextRequest) {
+>   const refreshToken = request.cookies.get('refresh_token')?.value;
+>   if (!refreshToken) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+>
+>   const response = await fetch('https://oauth2.googleapis.com/token', {
+>     method: 'POST',
+>     body: new URLSearchParams({
+>       grant_type: 'refresh_token',
+>       client_id: process.env.OAUTH_CLIENT_ID!,
+>       client_secret: process.env.OAUTH_CLIENT_SECRET!,
+>       refresh_token: refreshToken,
+>     }),
+>   });
+>
+>   const tokens = await response.json();
+>
+>   if (tokens.error) {
+>     // Refresh token expired or revoked — force re-login
+>     const res = NextResponse.json({ error: 'Session expired' }, { status: 401 });
+>     res.cookies.delete('refresh_token');
+>     return res;
+>   }
+>
+>   // Rotation: if a new refresh_token is issued, replace the old one
+>   const res = NextResponse.json({ access_token: tokens.access_token });
+>   if (tokens.refresh_token) {
+>     res.cookies.set('refresh_token', tokens.refresh_token, {
+>       httpOnly: true, secure: true, sameSite: 'strict',
+>       maxAge: 60 * 60 * 24 * 30,
+>     });
+>   }
+>   return res;
+> }
+> ```
+>
+> #### NextAuth.js — How It Implements This Internally
+>
+> NextAuth abstracts the entire OAuth flow. At a senior level, you should know what's happening:
+>
+> ```typescript
+> // app/api/auth/[...nextauth]/route.ts
+> import NextAuth from 'next-auth';
+> import GoogleProvider from 'next-auth/providers/google';
+>
+> export const { GET, POST } = NextAuth({
+>   providers: [
+>     GoogleProvider({
+>       clientId: process.env.GOOGLE_CLIENT_ID!,
+>       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+>       // NextAuth handles: PKCE, state, token exchange, refresh
+>     }),
+>   ],
+>   callbacks: {
+>     async jwt({ token, account }) {
+>       // Persist access + refresh token in the JWT on first sign-in
+>       if (account) {
+>         token.accessToken = account.access_token;
+>         token.refreshToken = account.refresh_token;
+>         token.expiresAt = account.expires_at;
+>       }
+>
+>       // Proactively refresh if token expires in next 60 seconds
+>       if (Date.now() < (token.expiresAt as number) * 1000 - 60_000) {
+>         return token; // Still valid
+>       }
+>
+>       // Refresh the access token
+>       return refreshAccessToken(token);
+>     },
+>     async session({ session, token }) {
+>       session.accessToken = token.accessToken as string;
+>       session.error = token.error as string | undefined;
+>       return session;
+>     },
+>   },
+>   // NextAuth stores sessions in encrypted JWT cookies by default
+>   // Use database sessions for server-side revocation capability
+> });
+> ```
+>
+> > **Senior Insight:** When asked "what's wrong with storing tokens in localStorage?" — XSS attacks can steal them. Any third-party script (npm package with XSS, browser extension, injected ad) can `localStorage.getItem('token')`. With httpOnly cookies, JavaScript cannot read them — only the browser sends them automatically. The trade-off: CSRF attacks become possible, which is why you need `SameSite=Strict` or CSRF tokens.
+
+---
+
 ## PART D: SECURITY CHECKLIST & SENIOR Q&A
 
 ### Comprehensive Security Review Checklist

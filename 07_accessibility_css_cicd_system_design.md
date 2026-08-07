@@ -456,10 +456,740 @@ CMD ["node", "server.js"]
 
 ---
 
+## PART A (EXPANDED): CRITICAL A11Y CODE IMPLEMENTATIONS
+
+### `useFocusTrap` Hook — Complete Implementation
+
+Focus trapping is mandatory for accessible modals. When a modal opens, keyboard focus must be confined within it.
+
+```typescript
+import { useEffect, useRef } from 'react';
+
+const FOCUSABLE_SELECTORS = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+export function useFocusTrap(isActive: boolean) {
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isActive || !containerRef.current) return;
+
+    const container = containerRef.current;
+    const focusableElements = Array.from(
+      container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)
+    ).filter(el => !el.closest('[hidden]'));
+
+    if (focusableElements.length === 0) return;
+
+    const firstFocusable = focusableElements[0];
+    const lastFocusable = focusableElements[focusableElements.length - 1];
+
+    // Move focus into the trap
+    firstFocusable.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+
+      if (e.shiftKey) {
+        // Shift+Tab: going backwards
+        if (document.activeElement === firstFocusable) {
+          e.preventDefault();
+          lastFocusable.focus(); // Wrap to last
+        }
+      } else {
+        // Tab: going forward
+        if (document.activeElement === lastFocusable) {
+          e.preventDefault();
+          firstFocusable.focus(); // Wrap to first
+        }
+      }
+    };
+
+    container.addEventListener('keydown', handleKeyDown);
+    return () => container.removeEventListener('keydown', handleKeyDown);
+  }, [isActive]);
+
+  return containerRef;
+}
+
+// Accessible Modal using the hook
+function Modal({ isOpen, onClose, title, children }: ModalProps) {
+  const containerRef = useFocusTrap(isOpen);
+  const triggerRef = useRef<HTMLButtonElement>(null); // Button that opened the modal
+
+  // Return focus to trigger when modal closes
+  useEffect(() => {
+    if (!isOpen) {
+      triggerRef.current?.focus();
+    }
+  }, [isOpen]);
+
+  // Close on Escape
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    if (isOpen) document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+      ref={containerRef}
+      className="modal-overlay"
+    >
+      <div className="modal-content">
+        <h2 id="modal-title">{title}</h2>
+        {children}
+        <button onClick={onClose} aria-label="Close dialog">✕</button>
+      </div>
+    </div>
+  );
+}
+```
+
+### Route Change Announcements in Next.js SPAs
+
+Screen readers announce new pages when doing a full page load. In SPAs with client-side routing, there is **no page reload** — screen reader users get no feedback that navigation happened.
+
+```typescript
+// components/RouteAnnouncer.tsx
+'use client';
+
+import { useEffect, useRef } from 'react';
+import { usePathname } from 'next/navigation';
+
+export function RouteAnnouncer() {
+  const pathname = usePathname();
+  const announcerRef = useRef<HTMLParagraphElement>(null);
+  const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    // Skip announcement on initial page load (server renders the title already)
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+
+    if (!announcerRef.current) return;
+
+    // Get the page title for a meaningful announcement
+    const pageTitle = document.title || pathname;
+
+    // Clear first, then set — forces screen reader to re-announce
+    announcerRef.current.textContent = '';
+
+    // Small delay ensures the DOM has updated before announcement
+    const timer = setTimeout(() => {
+      if (announcerRef.current) {
+        announcerRef.current.textContent = `Navigated to ${pageTitle}`;
+      }
+    }, 100);
+
+    return () => clearTimeout(timer);
+  }, [pathname]);
+
+  return (
+    <p
+      ref={announcerRef}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      style={{
+        // Visually hidden but available to screen readers
+        position: 'absolute',
+        width: '1px',
+        height: '1px',
+        padding: '0',
+        margin: '-1px',
+        overflow: 'hidden',
+        clip: 'rect(0,0,0,0)',
+        whiteSpace: 'nowrap',
+        border: '0',
+      }}
+    />
+  );
+}
+
+// Add to app/layout.tsx
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <RouteAnnouncer />
+        {children}
+      </body>
+    </html>
+  );
+}
+```
+
+---
+
+## PART B (EXPANDED): MODERN CSS WITH CODE
+
+### CSS Container Queries
+
+Container queries let components respond to their **container's size**, not the viewport. This enables truly reusable components.
+
+```css
+/* Step 1: Declare a containment context */
+.card-wrapper {
+  container-type: inline-size; /* Track inline (horizontal) size */
+  container-name: card;        /* Optional name for targeting */
+}
+
+/* Step 2: Write container queries (like media queries, but for the container) */
+.card {
+  display: block;   /* Default: stacked layout (narrow container) */
+}
+
+@container card (min-width: 400px) {
+  .card {
+    display: flex;  /* Side-by-side layout (wider container) */
+    gap: 1rem;
+  }
+
+  .card__image {
+    width: 200px;
+    flex-shrink: 0;
+  }
+}
+
+@container card (min-width: 600px) {
+  .card {
+    gap: 2rem;
+  }
+
+  .card__title {
+    font-size: clamp(1.25rem, 3cqi, 2rem); /* cqi = container query inline unit */
+  }
+}
+```
+
+```tsx
+// The SAME Card component works in a narrow sidebar AND a wide main area
+// No prop drilling needed for layout changes!
+function Page() {
+  return (
+    <>
+      {/* Narrow sidebar — card renders stacked */}
+      <aside className="card-wrapper" style={{ width: '250px' }}>
+        <Card />
+      </aside>
+
+      {/* Wide main area — card renders side-by-side */}
+      <main className="card-wrapper" style={{ width: '800px' }}>
+        <Card />
+      </main>
+    </>
+  );
+}
+```
+
+### CSS `:has()` Selector — The Parent Selector
+
+```css
+/* Style a form field wrapper when its input is invalid */
+.field:has(input:invalid) {
+  border-color: red;
+  background: #fff5f5;
+}
+
+/* Style a nav item when any child link is the current page */
+nav li:has(a[aria-current="page"]) {
+  font-weight: bold;
+  border-left: 3px solid blue;
+}
+
+/* Show a label as optional only when input is NOT required */
+.field:not(:has(input[required])) .label::after {
+  content: ' (optional)';
+  color: gray;
+  font-size: 0.875rem;
+}
+
+/* Layout change: if a grid has more than 3 children, switch to 2-column */
+.grid:has(:nth-child(4)) {
+  grid-template-columns: repeat(2, 1fr);
+}
+```
+
+### CSS `@layer` — Taming the Cascade
+
+`@layer` lets you explicitly control specificity ordering. Lower layers lose to higher layers regardless of selector specificity.
+
+```css
+/* Declare layer order — later layers WIN over earlier ones */
+@layer reset, base, components, utilities;
+
+/* Each layer's styles:
+   utilities > components > base > reset (regardless of selector specificity!) */
+
+@layer reset {
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; }
+}
+
+@layer base {
+  h1 { font-size: 2rem; color: #333; }
+  a { color: blue; }
+}
+
+@layer components {
+  /* A component h1 with lower specificity BUT it wins over base because
+     components layer > base layer */
+  .card h1 { font-size: 1.25rem; color: inherit; }
+}
+
+@layer utilities {
+  /* Always wins — utility layer is highest */
+  .text-red { color: red !important; } /* !important within @layer is scoped! */
+}
+```
+
+```typescript
+// In Next.js — import CSS layers in correct order in layout.tsx
+import '@/styles/reset.css';      // @layer reset
+import '@/styles/base.css';       // @layer base
+import '@/styles/components.css'; // @layer components
+import '@/styles/utilities.css';  // @layer utilities
+
+// Or declare all in a single entry file:
+// globals.css
+// @import url('./reset.css') layer(reset);
+// @import url('./base.css') layer(base);
+```
+
+---
+
+## PART C (EXPANDED): FULL CI/CD IMPLEMENTATIONS
+
+### Complete GitHub Actions Workflow for Next.js
+
+```yaml
+# .github/workflows/ci.yml
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  # ─────────────────────────────────────────
+  # Job 1: Lint & Type Check
+  # ─────────────────────────────────────────
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+  # ─────────────────────────────────────────
+  # Job 2: Unit & Integration Tests
+  # ─────────────────────────────────────────
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    needs: lint  # Only run if lint passes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests with coverage
+        run: npm run test:ci  # vitest run --coverage
+
+      - name: Upload coverage report
+        uses: codecov/codecov-action@v4
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  # ─────────────────────────────────────────
+  # Job 3: Build
+  # ─────────────────────────────────────────
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: test
+    env:
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Next.js app
+        run: npm run build
+
+      - name: Cache build output
+        uses: actions/cache@v4
+        with:
+          path: .next
+          key: ${{ runner.os }}-nextjs-${{ github.sha }}
+
+  # ─────────────────────────────────────────
+  # Job 4: E2E Tests (Playwright)
+  # ─────────────────────────────────────────
+  e2e:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Restore build cache
+        uses: actions/cache@v4
+        with:
+          path: .next
+          key: ${{ runner.os }}-nextjs-${{ github.sha }}
+
+      - name: Run E2E tests
+        run: npx playwright test
+        env:
+          BASE_URL: http://localhost:3000
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@v4
+        if: failure()  # Only upload on failure
+        with:
+          name: playwright-report
+          path: playwright-report/
+
+  # ─────────────────────────────────────────
+  # Job 5: Deploy (only on main branch)
+  # ─────────────────────────────────────────
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [build, e2e]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: production  # Requires manual approval in GitHub
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy to Vercel
+        run: npx vercel --prod --token=${{ secrets.VERCEL_TOKEN }}
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+```
+
+### Multi-Stage Dockerfile for Next.js
+
+```dockerfile
+# Stage 1: Install dependencies
+FROM node:20-alpine AS deps
+WORKDIR /app
+
+# Copy only package files for layer caching
+COPY package.json package-lock.json ./
+RUN npm ci --only=production
+
+# Stage 2: Build the application
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+
+# Build args for environment variables needed at build time
+ARG NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+
+# Enable Next.js standalone output (copies only necessary files)
+ENV NEXT_TELEMETRY_DISABLED 1
+RUN npm run build
+
+# Stage 3: Minimal production image
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV production
+ENV NEXT_TELEMETRY_DISABLED 1
+
+# Create non-root user for security
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 nextjs
+
+# Copy only what's needed for runtime (standalone mode)
+COPY --from=builder /app/public ./public
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+
+USER nextjs
+EXPOSE 3000
+ENV PORT 3000
+ENV HOSTNAME "0.0.0.0"
+
+# Run the standalone server (not `next start`)
+CMD ["node", "server.js"]
+```
+
+```ts
+// next.config.ts — Required for standalone Dockerfile
+const config: NextConfig = {
+  output: 'standalone', // ← Copies only needed files into .next/standalone
+};
+```
+
+```yaml
+# docker-compose.yml — Local development
+services:
+  app:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000
+    ports:
+      - '3000:3000'
+    environment:
+      DATABASE_URL: postgresql://postgres:password@db:5432/myapp
+      REDIS_URL: redis://cache:6379
+    depends_on:
+      - db
+      - cache
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: myapp
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - '5432:5432'
+
+  cache:
+    image: redis:7-alpine
+    ports:
+      - '6379:6379'
+
+volumes:
+  postgres_data:
+```
+
+---
+
+## PART D (EXPANDED): SSE IN NEXT.JS + TURBOREPO
+
+### Server-Sent Events (SSE) in Next.js Route Handler
+
+SSE provides real-time server → client streaming over a single HTTP connection. Simpler than WebSockets for one-way data flow.
+
+```typescript
+// app/api/events/route.ts
+import { NextRequest } from 'next/server';
+
+export const runtime = 'nodejs'; // Required — Edge runtime doesn't support streaming responses well
+export const dynamic = 'force-dynamic'; // Prevent caching of this route
+
+export async function GET(request: NextRequest) {
+  const encoder = new TextEncoder();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const sendEvent = (event: string, data: unknown) => {
+        // SSE format: event name + JSON data + double newline
+        const message = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+        controller.enqueue(encoder.encode(message));
+      };
+
+      // Send initial connection acknowledgment
+      sendEvent('connected', { timestamp: Date.now() });
+
+      // Subscribe to real-time updates (e.g., from Redis pub/sub)
+      const unsubscribe = await subscribeToUpdates((update) => {
+        sendEvent('update', update);
+      });
+
+      // Handle client disconnect
+      request.signal.addEventListener('abort', () => {
+        unsubscribe();
+        controller.close();
+      });
+
+      // Keep-alive ping every 30 seconds to prevent connection timeout
+      const pingInterval = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(': ping\n\n'));
+        } catch {
+          clearInterval(pingInterval);
+        }
+      }, 30_000);
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no', // Disable Nginx buffering
+    },
+  });
+}
+
+// Client-side hook
+function useServerSentEvents<T>(url: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [status, setStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
+
+  useEffect(() => {
+    const eventSource = new EventSource(url);
+
+    eventSource.addEventListener('connected', () => setStatus('connected'));
+
+    eventSource.addEventListener('update', (e: MessageEvent) => {
+      setData(JSON.parse(e.data) as T);
+    });
+
+    eventSource.onerror = () => {
+      setStatus('error');
+      eventSource.close();
+    };
+
+    return () => eventSource.close();
+  }, [url]);
+
+  return { data, status };
+}
+```
+
+### Turborepo Workspace Example
+
+```
+my-company/
+├── apps/
+│   ├── web/          ← Next.js main app
+│   ├── admin/        ← Next.js admin dashboard
+│   └── docs/         ← Docusaurus documentation site
+├── packages/
+│   ├── ui/           ← Shared React component library
+│   ├── utils/        ← Shared TypeScript utilities
+│   ├── config/
+│   │   ├── eslint/   ← Shared ESLint config
+│   │   └── tsconfig/ ← Shared TypeScript configs
+│   └── db/           ← Prisma schema + generated client
+├── turbo.json
+└── package.json      ← Root workspace config
+```
+
+```json
+// turbo.json
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["**/.env.*local"],
+  "pipeline": {
+    "build": {
+      "dependsOn": ["^build"],  // Build deps (packages) first
+      "outputs": [".next/**", "dist/**", "!.next/cache/**"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "outputs": ["coverage/**"]
+    },
+    "lint": {
+      "outputs": []
+    },
+    "dev": {
+      "cache": false,     // Never cache dev server
+      "persistent": true  // Long-running task
+    }
+  }
+}
+```
+
+```json
+// package.json (root)
+{
+  "name": "my-company",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "build": "turbo build",
+    "dev": "turbo dev",
+    "lint": "turbo lint",
+    "test": "turbo test"
+  },
+  "devDependencies": {
+    "turbo": "latest"
+  }
+}
+```
+
+```json
+// apps/web/package.json
+{
+  "name": "web",
+  "dependencies": {
+    "@my-company/ui": "*",     // Reference internal packages with workspace:*
+    "@my-company/utils": "*"
+  }
+}
+```
+
+---
+
 ## References
-- [W3C ARIA Authoring Practices Guide](https://www.w3.org/WAI/ARIA/apg/)
-- [Web Content Accessibility Guidelines (WCAG) 2.1](https://www.w3.org/TR/WCAG21/)
-- [Next.js Documentation: Accessibility](https://nextjs.org/docs/app/building-your-application/routing/pages-and-layouts)
-- [MDN Web Docs: CSS Container Queries](https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_Container_Queries)
+- [WCAG 2.1 Guidelines](https://www.w3.org/TR/WCAG21/)
+- [ARIA Authoring Practices Guide](https://www.w3.org/WAI/ARIA/apg/)
+- [MDN — Container Queries](https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_containment/Container_queries)
+- [MDN — :has() selector](https://developer.mozilla.org/en-US/docs/Web/CSS/:has)
+- [MDN — CSS @layer](https://developer.mozilla.org/en-US/docs/Web/CSS/@layer)
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
 - [Next.js Docker Deployment](https://nextjs.org/docs/app/building-your-application/deploying#docker-image)
+- [Turborepo Documentation](https://turbo.build/repo/docs)
+- [Playwright Best Practices](https://playwright.dev/docs/best-practices)
+- [MDN — Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events)

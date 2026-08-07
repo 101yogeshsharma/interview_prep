@@ -1158,6 +1158,220 @@ parentPort?.postMessage(resized);
 
 ---
 
+## PART B (EXPANDED): TRANSACTION ISOLATION & DEADLOCKS
+
+### Transaction Isolation Levels
+
+Isolation levels control how transaction changes are visible to other concurrent transactions. They are a trade-off between **consistency** and **performance**.
+
+```sql
+-- Set isolation level for a transaction
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+-- ... queries ...
+COMMIT;
+```
+
+| Level | Dirty Read | Non-Repeatable Read | Phantom Read | Use Case |
+|---|---|---|---|---|
+| READ UNCOMMITTED | ❌ Possible | ❌ Possible | ❌ Possible | Almost never used in PostgreSQL |
+| READ COMMITTED | ✅ Prevented | ❌ Possible | ❌ Possible | **Default in PostgreSQL** |
+| REPEATABLE READ | ✅ Prevented | ✅ Prevented | ❌ Possible* | Financial reports, consistent reads |
+| SERIALIZABLE | ✅ Prevented | ✅ Prevented | ✅ Prevented | Bank transfers, inventory deduction |
+
+> *PostgreSQL's REPEATABLE READ also prevents phantom reads (unlike the SQL standard).
+
+#### READ COMMITTED (Default)
+```sql
+-- Transaction A sees only COMMITTED data at the time of each statement.
+-- Two SELECTs in the same transaction CAN return different results
+-- if another transaction commits between them.
+
+-- T1 (your transaction)          T2 (concurrent)
+SELECT balance FROM accounts      -- T2 starts
+WHERE id = 1; -- Returns 100      UPDATE accounts SET balance = 50
+                                   WHERE id = 1; COMMIT;
+SELECT balance FROM accounts
+WHERE id = 1; -- Returns 50 ← Non-repeatable read!
+```
+
+#### REPEATABLE READ
+```sql
+-- T1 sees a snapshot of committed data taken at transaction START.
+-- All reads within T1 are consistent, even if T2 commits changes.
+
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+-- Generate a consistent financial report:
+SELECT SUM(balance) FROM accounts; -- Snapshot taken here
+-- ... even if other transactions commit, snapshot doesn't change ...
+SELECT COUNT(*) FROM transactions WHERE date = today; -- Same snapshot
+COMMIT;
+```
+
+#### SERIALIZABLE (Strongest)
+```sql
+-- Transactions execute as if they ran one-at-a-time.
+-- PostgreSQL uses Serializable Snapshot Isolation (SSI) — no locks,
+-- detects serialization anomalies and rolls back one transaction.
+
+-- Classic problem: Two users simultaneously book the last seat
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+
+SELECT COUNT(*) FROM seats WHERE available = true; -- Both see 1
+
+-- Both execute:
+UPDATE seats SET available = false, user_id = $userId
+WHERE id = (SELECT id FROM seats WHERE available = true LIMIT 1);
+
+COMMIT;
+-- PostgreSQL detects the serialization anomaly and rolls back one.
+-- The rolled-back transaction gets error 40001 (serialization_failure)
+-- Application should retry.
+```
+
+**Retry logic for SERIALIZABLE transactions:**
+```typescript
+async function bookSeatWithRetry(userId: string, maxRetries = 3): Promise<void> {
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET TRANSACTION ISOLATION LEVEL SERIALIZABLE`;
+        const seat = await tx.seat.findFirst({ where: { available: true } });
+        if (!seat) throw new Error('No seats available');
+        await tx.seat.update({
+          where: { id: seat.id },
+          data: { available: false, userId },
+        });
+      });
+      return; // Success
+    } catch (err: any) {
+      if (err.code === 'P2034' || err.message?.includes('40001')) {
+        // Serialization failure — retry
+        await sleep(Math.random() * 100 * (attempt + 1)); // Jittered backoff
+        continue;
+      }
+      throw err; // Different error — don't retry
+    }
+  }
+  throw new Error('Max retries exceeded');
+}
+```
+
+---
+
+### Deadlock Detection and Prevention
+
+A deadlock occurs when two transactions each hold a lock the other needs, creating a circular wait.
+
+```
+T1: LOCK row A → waiting for row B
+T2: LOCK row B → waiting for row A
+⇒ Neither can proceed → Deadlock!
+```
+
+PostgreSQL **automatically detects deadlocks** and kills one transaction with:
+`ERROR: deadlock detected DETAIL: Process X waits for ShareLock on transaction Y`
+
+#### Prevention: Always Lock in Consistent Order
+
+```typescript
+// ❌ DEADLOCK PRONE: Different transactions lock in different orders
+// Transaction 1: locks account 1, then account 2
+// Transaction 2: locks account 2, then account 1
+async function transfer_UNSAFE(fromId: string, toId: string, amount: number) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT * FROM accounts WHERE id = ${fromId} FOR UPDATE`;
+    await tx.$executeRaw`SELECT * FROM accounts WHERE id = ${toId} FOR UPDATE`;
+    // ❌ If concurrent transfer goes toId→fromId order: DEADLOCK
+  });
+}
+
+// ✅ SAFE: Always lock the lower ID first (consistent ordering)
+async function transfer_SAFE(fromId: string, toId: string, amount: number) {
+  // Sort IDs to ensure consistent lock order regardless of transfer direction
+  const [firstId, secondId] = [fromId, toId].sort();
+
+  await prisma.$transaction(async (tx) => {
+    // Always lock in alphabetical/numerical order
+    const [first, second] = await Promise.all([
+      tx.$executeRaw`SELECT * FROM accounts WHERE id = ${firstId} FOR UPDATE`,
+      tx.$executeRaw`SELECT * FROM accounts WHERE id = ${secondId} FOR UPDATE`,
+    ]);
+
+    // Determine which is from/to based on original args
+    const fromAcc = firstId === fromId ? first : second;
+    // ... perform the transfer
+  });
+}
+```
+
+#### Prevention: Use `NOWAIT` and `SKIP LOCKED`
+
+```sql
+-- NOWAIT: Fail immediately instead of waiting for lock (prevents long waits)
+SELECT * FROM jobs WHERE status = 'pending'
+FOR UPDATE NOWAIT; -- Throws error if row is locked
+-- Application can immediately try a different row or retry later
+
+-- SKIP LOCKED: Skip locked rows (perfect for job queue workers)
+-- Multiple workers can process the queue without blocking each other!
+SELECT * FROM jobs
+WHERE status = 'pending'
+ORDER BY created_at
+LIMIT 1
+FOR UPDATE SKIP LOCKED; -- Jump over any row being processed by another worker
+```
+
+```typescript
+// Prisma implementation of a safe job queue
+async function processNextJob() {
+  return prisma.$transaction(async (tx) => {
+    // Select and lock one pending job, skipping any already being processed
+    const job = await tx.$queryRaw<Job[]>`
+      SELECT * FROM jobs
+      WHERE status = 'pending'
+      ORDER BY priority DESC, created_at ASC
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    `;
+
+    if (!job[0]) return null; // No jobs available
+
+    // Mark as processing (still within the transaction)
+    await tx.job.update({
+      where: { id: job[0].id },
+      data: { status: 'processing', startedAt: new Date() },
+    });
+
+    return job[0];
+  });
+}
+```
+
+#### Finding Deadlocks in PostgreSQL
+```sql
+-- Check currently blocked queries
+SELECT
+  pid,
+  now() - pg_stat_activity.query_start AS duration,
+  query,
+  state,
+  wait_event_type,
+  wait_event
+FROM pg_stat_activity
+WHERE wait_event_type = 'Lock'
+  AND state != 'idle'
+ORDER BY duration DESC;
+
+-- Enable deadlock logging in postgresql.conf:
+-- log_lock_waits = on
+-- deadlock_timeout = 1s  (log any lock wait > 1s)
+```
+
+---
+
 ## Senior-Level Q&A Bank
 
 **Q1: We're experiencing a Cache Stampede when a popular item expires. How do you solve it?**

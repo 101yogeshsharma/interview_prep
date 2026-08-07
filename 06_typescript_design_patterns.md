@@ -560,8 +560,502 @@ type TextProps<E extends React.ElementType> = {
 
 ---
 
+## PART C (EXPANDED): ADDITIONAL DESIGN PATTERNS
+
+### Builder Pattern
+
+The Builder pattern constructs complex objects step by step. Unlike constructors with many parameters (telescoping constructor anti-pattern), builders use method chaining and make optional configuration readable.
+
+**Problem it solves:**
+```typescript
+// ❌ Telescoping constructor — hard to read, easy to get order wrong
+const query = new Query('users', ['id','name'], 'id = 1', 'name ASC', 10, 0, true);
+
+// ✅ Builder — self-documenting, fluent API
+const query = new QueryBuilder('users')
+  .select(['id', 'name'])
+  .where('id = :id', { id: 1 })
+  .orderBy('name', 'ASC')
+  .limit(10)
+  .offset(0)
+  .withCache()
+  .build();
+```
+
+**Full TypeScript Implementation:**
+```typescript
+interface Query {
+  table: string;
+  fields: string[];
+  conditions: string[];
+  params: Record<string, unknown>;
+  orderByClause?: string;
+  limitValue?: number;
+  offsetValue?: number;
+  useCache: boolean;
+}
+
+class QueryBuilder {
+  private query: Query;
+
+  constructor(table: string) {
+    this.query = {
+      table,
+      fields: ['*'],
+      conditions: [],
+      params: {},
+      useCache: false,
+    };
+  }
+
+  select(fields: string[]): this {
+    this.query.fields = fields;
+    return this; // ← returns `this` enables method chaining
+  }
+
+  where(condition: string, params?: Record<string, unknown>): this {
+    this.query.conditions.push(condition);
+    if (params) Object.assign(this.query.params, params);
+    return this;
+  }
+
+  orderBy(field: string, direction: 'ASC' | 'DESC' = 'ASC'): this {
+    this.query.orderByClause = `${field} ${direction}`;
+    return this;
+  }
+
+  limit(n: number): this {
+    this.query.limitValue = n;
+    return this;
+  }
+
+  offset(n: number): this {
+    this.query.offsetValue = n;
+    return this;
+  }
+
+  withCache(): this {
+    this.query.useCache = true;
+    return this;
+  }
+
+  build(): Query {
+    // Validation before building
+    if (this.query.limitValue !== undefined && this.query.limitValue <= 0) {
+      throw new Error('Limit must be positive');
+    }
+    return { ...this.query }; // Return immutable copy
+  }
+}
+
+// Real-world Next.js use case: building notification payloads
+class NotificationBuilder {
+  private notification: Partial<Notification> = {};
+
+  to(userId: string): this {
+    this.notification.userId = userId;
+    return this;
+  }
+
+  withTitle(title: string): this {
+    this.notification.title = title;
+    return this;
+  }
+
+  withBody(body: string): this {
+    this.notification.body = body;
+    return this;
+  }
+
+  withAction(url: string): this {
+    this.notification.actionUrl = url;
+    return this;
+  }
+
+  urgent(): this {
+    this.notification.priority = 'high';
+    return this;
+  }
+
+  build(): Notification {
+    if (!this.notification.userId || !this.notification.title) {
+      throw new Error('userId and title are required');
+    }
+    return this.notification as Notification;
+  }
+}
+
+// Usage in a Server Action
+const notification = new NotificationBuilder()
+  .to(user.id)
+  .withTitle('Your order shipped!')
+  .withBody(`Order #${orderId} is on its way.`)
+  .withAction(`/orders/${orderId}`)
+  .build();
+
+await sendNotification(notification);
+```
+
+> **Senior Insight:** The Builder pattern is a natural fit for **form schema builders** (like Zod's `.string().min(3).max(20).email()`), **API request builders**, and **test data factories** (creating seeded test objects). In React, libraries like `react-hook-form` use builder-like patterns internally.
+
+---
+
+### Command Pattern
+
+The Command pattern encapsulates a request as an object, allowing you to parameterize actions, queue them, log them, or support undo/redo.
+
+**`useReducer` IS the Command pattern** — actions are commands.
+
+```typescript
+// The command interface
+interface Command {
+  execute(): void;
+  undo(): void;
+  description: string;
+}
+
+// Concrete commands
+class AddTextCommand implements Command {
+  description = 'Add text';
+  private previousValue: string;
+
+  constructor(
+    private editor: TextEditor,
+    private text: string,
+    private position: number
+  ) {
+    this.previousValue = editor.content;
+  }
+
+  execute(): void {
+    this.editor.content =
+      this.editor.content.slice(0, this.position) +
+      this.text +
+      this.editor.content.slice(this.position);
+  }
+
+  undo(): void {
+    this.editor.content = this.previousValue; // Restore previous state
+  }
+}
+
+// Command Invoker — manages the command history stack
+class CommandHistory {
+  private history: Command[] = [];
+  private redoStack: Command[] = [];
+
+  execute(command: Command): void {
+    command.execute();
+    this.history.push(command);
+    this.redoStack = []; // Clear redo after new action
+  }
+
+  undo(): void {
+    const command = this.history.pop();
+    if (command) {
+      command.undo();
+      this.redoStack.push(command);
+    }
+  }
+
+  redo(): void {
+    const command = this.redoStack.pop();
+    if (command) {
+      command.execute();
+      this.history.push(command);
+    }
+  }
+
+  canUndo(): boolean { return this.history.length > 0; }
+  canRedo(): boolean { return this.redoStack.length > 0; }
+}
+```
+
+**React Hook wrapping Command History:**
+```typescript
+function useCommandHistory() {
+  const historyRef = useRef(new CommandHistory());
+  const [, forceUpdate] = useReducer(x => x + 1, 0);
+
+  const execute = useCallback((command: Command) => {
+    historyRef.current.execute(command);
+    forceUpdate();
+  }, []);
+
+  const undo = useCallback(() => {
+    historyRef.current.undo();
+    forceUpdate();
+  }, []);
+
+  const redo = useCallback(() => {
+    historyRef.current.redo();
+    forceUpdate();
+  }, []);
+
+  return {
+    execute,
+    undo,
+    redo,
+    canUndo: historyRef.current.canUndo(),
+    canRedo: historyRef.current.canRedo(),
+  };
+}
+
+// Usage: Rich text editor with Ctrl+Z support
+function RichEditor() {
+  const editor = useRef(new TextEditor());
+  const { execute, undo, redo, canUndo, canRedo } = useCommandHistory();
+
+  const handleInsert = (text: string, pos: number) => {
+    execute(new AddTextCommand(editor.current, text, pos));
+  };
+
+  return (
+    <div>
+      <button onClick={undo} disabled={!canUndo}>↩ Undo</button>
+      <button onClick={redo} disabled={!canRedo}>↪ Redo</button>
+      <EditorCanvas editor={editor.current} onInsert={handleInsert} />
+    </div>
+  );
+}
+```
+
+> **Senior Insight:** In Next.js Server Actions context, the Command pattern maps directly to **Server Action queuing** — you can queue commands on the client optimistically and replay them after reconnection. This is the conceptual basis of tools like Replicache and TanStack Query's mutation queuing.
+
+---
+
+## PART A (EXPANDED): TYPESCRIPT ADVANCED ADDITIONS
+
+### Complete Utility Type Implementations from Scratch
+
+```typescript
+// Required<T> — Make all optional props required
+type MyRequired<T> = { [K in keyof T]-?: T[K] };
+// The `-?` removes the optionality modifier
+
+// Readonly<T> — Make all props readonly
+type MyReadonly<T> = { readonly [K in keyof T]: T[K] };
+
+// ReturnType<T> — Extract return type of a function
+type MyReturnType<T extends (...args: any) => any> =
+  T extends (...args: any) => infer R ? R : never;
+
+// Parameters<T> — Extract parameter types as a tuple
+type MyParameters<T extends (...args: any) => any> =
+  T extends (...args: infer P) => any ? P : never;
+
+// Awaited<T> — Unwrap nested Promises (recursive)
+type MyAwaited<T> =
+  T extends null | undefined ? T :
+  T extends object & { then(onfulfilled: infer F, ...args: any): any } ?
+    F extends (value: infer V, ...args: any) => any ?
+      MyAwaited<V> : never
+  : T;
+
+// NonNullable<T> — Remove null and undefined
+type MyNonNullable<T> = T extends null | undefined ? never : T;
+
+// Extract<T, U> — Keep only types in T that are assignable to U
+type MyExtract<T, U> = T extends U ? T : never;
+
+// Exclude<T, U> — Remove types in T that are assignable to U
+type MyExclude<T, U> = T extends U ? never : T;
+
+// Usage examples
+type Resolved = MyAwaited<Promise<Promise<string>>>; // string
+type RequiredUser = MyRequired<{ name?: string; age?: number }>;
+// → { name: string; age: number }
+```
+
+### Function Overloads
+
+Overloads let one function name handle multiple call signatures with different types.
+
+```typescript
+// Define overloads (signatures only — no implementation body)
+function parseValue(value: string): number;
+function parseValue(value: string[]): number[];
+function parseValue(value: number): string;
+
+// Single implementation — must handle ALL overloads
+function parseValue(value: string | string[] | number): number | number[] | string {
+  if (typeof value === 'string') return parseFloat(value);
+  if (Array.isArray(value)) return value.map(parseFloat);
+  return value.toString();
+}
+
+// TypeScript correctly infers return types per call:
+const n: number = parseValue('42');       // ✅ number
+const arr: number[] = parseValue(['1','2']); // ✅ number[]
+const s: string = parseValue(42);         // ✅ string
+
+// Real-world: fetch wrapper with overloads
+async function fetchData(url: string): Promise<unknown>;
+async function fetchData<T>(url: string, schema: ZodSchema<T>): Promise<T>;
+async function fetchData<T>(url: string, schema?: ZodSchema<T>): Promise<T | unknown> {
+  const res = await fetch(url);
+  const json = await res.json();
+  return schema ? schema.parse(json) : json;
+}
+```
+
+### Module Augmentation — Extending Third-Party Types
+
+```typescript
+// Extend Express Request type to include your user object
+// In types/express.d.ts:
+declare module 'express-serve-static-core' {
+  interface Request {
+    user?: {
+      id: string;
+      email: string;
+      role: 'admin' | 'user';
+    };
+  }
+}
+
+// Now req.user is typed throughout your Express app
+app.get('/profile', (req, res) => {
+  if (!req.user) return res.status(401).send('Unauthorized');
+  res.json({ email: req.user.email }); // ✅ TypeScript knows req.user.email exists
+});
+
+// Extend Next.js Session type:
+declare module 'next-auth' {
+  interface Session {
+    user: {
+      id: string;
+      role: 'admin' | 'user';
+    } & DefaultSession['user'];
+  }
+}
+```
+
+---
+
+## PART D (EXPANDED): TESTING ADDITIONS
+
+### renderHook — Testing Custom Hooks
+
+```typescript
+import { renderHook, act } from '@testing-library/react';
+import { useCounter } from './useCounter';
+
+describe('useCounter', () => {
+  it('initializes with default value', () => {
+    const { result } = renderHook(() => useCounter(0));
+    expect(result.current.count).toBe(0);
+  });
+
+  it('increments count', () => {
+    const { result } = renderHook(() => useCounter(0));
+
+    act(() => {
+      result.current.increment(); // State update must be wrapped in act()
+    });
+
+    expect(result.current.count).toBe(1);
+  });
+
+  it('accepts custom initial value', () => {
+    const { result } = renderHook(() => useCounter(10));
+    expect(result.current.count).toBe(10);
+  });
+});
+
+// Testing a hook that depends on context
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <AuthProvider value={{ user: mockUser }}>{children}</AuthProvider>
+);
+const { result } = renderHook(() => useCurrentUser(), { wrapper });
+```
+
+### Page Object Model (Playwright)
+
+The Page Object Model (POM) abstracts UI interaction details from test logic. Tests become readable and resilient to UI changes.
+
+```typescript
+// page-objects/LoginPage.ts
+import { Page, Locator } from '@playwright/test';
+
+export class LoginPage {
+  readonly page: Page;
+  readonly emailInput: Locator;
+  readonly passwordInput: Locator;
+  readonly submitButton: Locator;
+  readonly errorMessage: Locator;
+
+  constructor(page: Page) {
+    this.page = page;
+    this.emailInput = page.getByLabel('Email');
+    this.passwordInput = page.getByLabel('Password');
+    this.submitButton = page.getByRole('button', { name: 'Sign In' });
+    this.errorMessage = page.getByRole('alert');
+  }
+
+  async goto() {
+    await this.page.goto('/login');
+  }
+
+  async login(email: string, password: string) {
+    await this.emailInput.fill(email);
+    await this.passwordInput.fill(password);
+    await this.submitButton.click();
+  }
+
+  async expectError(message: string) {
+    await expect(this.errorMessage).toHaveText(message);
+  }
+}
+
+// test/auth.spec.ts — clean, readable tests
+import { test, expect } from '@playwright/test';
+import { LoginPage } from '../page-objects/LoginPage';
+
+test('shows error on invalid credentials', async ({ page }) => {
+  const loginPage = new LoginPage(page);
+  await loginPage.goto();
+  await loginPage.login('bad@email.com', 'wrongpassword');
+  await loginPage.expectError('Invalid email or password');
+});
+```
+
+### Test Data Factories
+
+```typescript
+// factories/user.factory.ts
+import { faker } from '@faker-js/faker';
+
+type UserOverrides = Partial<User>;
+
+export function createUser(overrides: UserOverrides = {}): User {
+  return {
+    id: faker.string.uuid(),
+    name: faker.person.fullName(),
+    email: faker.internet.email(),
+    role: 'user',
+    createdAt: new Date(),
+    ...overrides, // Overrides take precedence
+  };
+}
+
+export function createAdmin(overrides: UserOverrides = {}): User {
+  return createUser({ role: 'admin', ...overrides });
+}
+
+// Usage in tests — no brittle hardcoded data
+const user = createUser({ email: 'specific@test.com' });
+const admin = createAdmin();
+const users = Array.from({ length: 5 }, () => createUser()); // 5 random users
+```
+
+---
+
 ## References
 - [TypeScript Handbook](https://www.typescriptlang.org/docs/handbook/intro.html)
+- [TypeScript Utility Types](https://www.typescriptlang.org/docs/handbook/utility-types.html)
 - [SOLID Principles](https://en.wikipedia.org/wiki/SOLID)
-- [React Testing Library Guiding Principles](https://testing-library.com/docs/guiding-principles)
 - [Refactoring.guru - Design Patterns](https://refactoring.guru/design-patterns)
+- [React Testing Library Guiding Principles](https://testing-library.com/docs/guiding-principles)
+- [Playwright Best Practices](https://playwright.dev/docs/best-practices)
+- [Faker.js Documentation](https://fakerjs.dev/)

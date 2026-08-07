@@ -12,12 +12,11 @@
   - [4. Advanced React Patterns](#4-advanced-react-patterns)
 - [Part B: JavaScript Core](#part-b-javascript-core)
   - [1. The Event Loop](#1-the-event-loop)
-  - [2. process.nextTick vs setImmediate](#2-processnexttick-vs-setimmediate)
+  - [2. Hoisting & Temporal Dead Zone](#2-hoisting--temporal-dead-zone)
   - [3. Closures — Deep Dive & Use Cases](#3-closures--deep-dive--use-cases)
-  - [4. Hoisting & Temporal Dead Zone](#4-hoisting--temporal-dead-zone)
-  - [5. Polyfills — Complete Implementations](#5-polyfills--complete-implementations)
-  - [6. Nested Object / Array Flatten & Utilities](#6-nested-object--array-flatten--utilities)
-  - [7. Advanced JavaScript Topics](#7-advanced-javascript-topics)
+  - [4. Polyfills — Complete Implementations](#4-polyfills--complete-implementations)
+  - [5. Nested Object / Array Flatten & Utilities](#5-nested-object--array-flatten--utilities)
+  - [6. Advanced JavaScript Topics](#6-advanced-javascript-topics)
 - [Senior-Level Q&A](#senior-level-qa)
 
 ---
@@ -808,70 +807,66 @@ setTimeout(() => console.log('not zero delay'), 0);
 
 ---
 
-### 2. process.nextTick vs setImmediate
+### 2. Hoisting & Temporal Dead Zone
 
-> **Context:** These are Node.js-only APIs. Not available in browsers.
+> **Why here first?** Hoisting and lexical scoping are *prerequisite knowledge* for understanding closures. Closures "close over" variables — you need to understand how variable declarations are hoisted and scoped first.
 
-#### Event Loop Phases (Node.js Libuv)
-
-```
-   timers          → setTimeout, setInterval
-   pending         → I/O errors from previous cycle
-   idle/prepare    → internal use
-   poll            → retrieve new I/O events (blocks here if nothing else)
-   check           → setImmediate                 ← setImmediate fires HERE
-   close callbacks → socket.on('close')
-
-Between EVERY phase:
-   process.nextTick queue drains completely first
-   Then Promise microtask queue drains
-```
-
-#### Comparison
+#### `var` Hoisting (Declaration Only)
 
 ```javascript
-setImmediate(() => console.log('setImmediate')); // After I/O, in check phase
-process.nextTick(() => console.log('nextTick'));  // Before ANY phase, after current op
+console.log(x); // undefined (not ReferenceError!)
+var x = 5;
+console.log(x); // 5
 
-// Output: nextTick, setImmediate
+// What JS actually sees:
+var x; // Declaration hoisted to top of function/file
+console.log(x); // undefined
+x = 5; // Assignment stays in place
+console.log(x); // 5
 ```
 
-#### process.nextTick Starvation
+#### Function Declaration (Fully Hoisted)
 
 ```javascript
-// ❌ DANGER: Recursive nextTick STARVES the event loop
-// No I/O can be processed while this runs!
-function recursiveNextTick() {
-  process.nextTick(() => {
-    recursiveNextTick(); // Prevents event loop from ever advancing
-  });
+greet(); // "Hello!" — works! Function is fully hoisted
+
+function greet() {
+  console.log("Hello!");
 }
 
-// ✅ Safe alternative: use setImmediate for recursive work
-function safeRecursion(items, callback) {
-  if (items.length === 0) return callback();
-  setImmediate(() => {
-    processItem(items.shift());
-    safeRecursion(items, callback); // Yields to I/O between iterations
-  });
-}
+// ❌ Function expression — NOT hoisted
+sayBye(); // TypeError: sayBye is not a function
+var sayBye = function() { console.log("Bye!"); };
 ```
 
-#### When to Use Each
+#### `let` / `const` — Temporal Dead Zone (TDZ)
 
-| Use Case | API |
-|---|---|
-| Emit event to user callback before I/O | `process.nextTick` |
-| Ensure callback runs after current I/O | `setImmediate` |
-| Recursive background processing | `setImmediate` (to avoid starvation) |
+```javascript
+// ❌ ReferenceError: Cannot access 'x' before initialization
+console.log(x);
+let x = 5; // TDZ: from start of scope to this line
+
+// The variable IS hoisted (the engine knows it exists), but
+// it's NOT initialized until the declaration line executes.
+// Accessing it in this window → ReferenceError
+```
+
+#### Hoisting Priority
+
+```javascript
+// Function declarations beat var declarations
+var foo = 'bar';
+function foo() { return 'function'; }
+console.log(typeof foo); // 'string' — assignment (line 1) wins over declaration
+
+// But BEFORE assignment runs:
+// Function declaration is hoisted first, then var declaration is hoisted
+// (var doesn't overwrite function since function comes first in hoisting order)
+```
 
 ---
 
 ### 3. Closures — Deep Dive & Use Cases
-
-#### Definition
-
-A **closure** is a function combined with its lexical environment — the scope in which it was defined. It "closes over" variables from its outer scope even when executed outside that scope.
 
 ```javascript
 function outer() {
@@ -1001,64 +996,10 @@ for (var i = 0; i < 3; i++) {
 
 ---
 
-### 4. Hoisting & Temporal Dead Zone
-
-#### `var` Hoisting (Declaration Only)
-
-```javascript
-console.log(x); // undefined (not ReferenceError!)
-var x = 5;
-console.log(x); // 5
-
-// What JS actually sees:
-var x; // Declaration hoisted to top of function/file
-console.log(x); // undefined
-x = 5; // Assignment stays in place
-console.log(x); // 5
-```
-
-#### Function Declaration (Fully Hoisted)
-
-```javascript
-greet(); // "Hello!" — works! Function is fully hoisted
-
-function greet() {
-  console.log("Hello!");
-}
-
-// ❌ Function expression — NOT hoisted
-sayBye(); // TypeError: sayBye is not a function
-var sayBye = function() { console.log("Bye!"); };
-```
-
-#### `let` / `const` — Temporal Dead Zone (TDZ)
-
-```javascript
-// ❌ ReferenceError: Cannot access 'x' before initialization
-console.log(x);
-let x = 5; // TDZ: from start of scope to this line
-
-// The variable IS hoisted (the engine knows it exists), but
-// it's NOT initialized until the declaration line executes.
-// Accessing it in this window → ReferenceError
-```
-
-#### Hoisting Priority
-
-```javascript
-// Function declarations beat var declarations
-var foo = 'bar';
-function foo() { return 'function'; }
-console.log(typeof foo); // 'string' — assignment (line 1) wins over declaration
-
-// But BEFORE assignment runs:
-// Function declaration is hoisted first, then var declaration is hoisted
-// (var doesn't overwrite function since function comes first in hoisting order)
-```
 
 ---
 
-### 5. Polyfills — Complete Implementations
+### 4. Polyfills — Complete Implementations
 
 #### `Array.prototype.map`
 
@@ -1227,7 +1168,7 @@ Promise.myRace = function(promises) {
 
 ---
 
-### 6. Nested Object / Array Flatten & Utilities
+### 5. Nested Object / Array Flatten & Utilities
 
 #### Flatten Nested Arrays
 
@@ -1342,7 +1283,9 @@ function deepEqual(a: any, b: any): boolean {
 
 ---
 
-### 7. Advanced JavaScript Topics
+### 6. Advanced JavaScript Topics
+
+> **Note:** For `process.nextTick` vs `setImmediate` (Node.js-specific Event Loop APIs), see **[Doc 05 — Backend Performance](./05_backend_performance_database.md)**, Part C: Node.js section.
 
 #### Prototypal Inheritance
 
