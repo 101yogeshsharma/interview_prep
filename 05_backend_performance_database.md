@@ -46,18 +46,18 @@ File uploads → S3/Object Storage (not local disk)
 Database → Single primary (or read-replicas)
 ```
 
-```typescript
+```javascript
 // Session with Redis (using connect-redis + express-session)
-import session from 'express-session';
-import { createClient } from 'redis';
-import RedisStore from 'connect-redis';
+const session = require('express-session');
+const { createClient } = require('redis');
+const RedisStore = require('connect-redis');
 
 const redisClient = createClient({ url: process.env.REDIS_URL });
-await redisClient.connect();
+// await redisClient.connect();
 
 app.use(session({
   store: new RedisStore({ client: redisClient }),
-  secret: process.env.SESSION_SECRET!,
+  secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -66,20 +66,22 @@ app.use(session({
     maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
   },
 }));
+console.log('Session store configured');
 ```
 
 #### Shared Resources in Scaled Environments
 
-```typescript
+```javascript
 // ❌ WRONG: Local disk storage (only accessible to the server that wrote it)
-import { writeFileSync } from 'fs';
+const { writeFileSync } = require('fs');
 app.post('/upload', (req, res) => {
   writeFileSync(`./uploads/${file.name}`, fileBuffer); // Only on THIS server!
   res.json({ url: `/uploads/${file.name}` }); // 404 on other servers!
 });
 
 // ✅ CORRECT: Object storage (accessible from all servers)
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+const crypto = require('crypto');
 const s3 = new S3Client({ region: 'us-east-1' });
 
 app.post('/upload', async (req, res) => {
@@ -92,6 +94,7 @@ app.post('/upload', async (req, res) => {
   }));
   res.json({ url: `https://${bucket}.s3.amazonaws.com/${key}` });
 });
+console.log('Upload handlers configured');
 ```
 
 #### Database Connection Pooling (PgBouncer)
@@ -167,20 +170,23 @@ ENV NODE_OPTIONS="--max-old-space-size=8192"
 
 #### Database Read-Write Splitting
 
-```typescript
+```javascript
+// Conceptual — requires React/Next.js environment or similar DB setup
 // Primary handles writes; Replicas handle reads
+const { Pool } = require('pg');
 const primaryDb = new Pool({ host: process.env.DB_PRIMARY });
 const replicaDb = new Pool({ host: process.env.DB_REPLICA });
 
-async function getUser(id: string) {
+async function getUser(id) {
   // Read from replica (reduced load on primary)
   return replicaDb.query('SELECT * FROM users WHERE id = $1', [id]);
 }
 
-async function updateUser(id: string, data: Partial<User>) {
+async function updateUser(id, data) {
   // Write ONLY to primary
   return primaryDb.query('UPDATE users SET ... WHERE id = $1', [id]);
 }
+console.log('Read-write splitting functions initialized');
 ```
 
 ---
@@ -310,11 +316,11 @@ Cost: Need 2x infrastructure during transition
 
 #### Cache-Aside Implementation (Redis)
 
-```typescript
-import { createClient } from 'redis';
+```javascript
+const { createClient } = require('redis');
 const redis = createClient({ url: process.env.REDIS_URL });
 
-async function getProduct(productId: string) {
+async function getProduct(productId) {
   const cacheKey = `product:${productId}`;
 
   // 1. Try cache first
@@ -335,7 +341,7 @@ async function getProduct(productId: string) {
 }
 
 // Cache invalidation on write
-async function updateProduct(productId: string, data: Partial<Product>) {
+async function updateProduct(productId, data) {
   const updated = await db.products.update({ where: { id: productId }, data });
 
   // Invalidate the cached entry
@@ -343,6 +349,7 @@ async function updateProduct(productId: string, data: Partial<Product>) {
 
   return updated;
 }
+console.log('Cache functions defined');
 ```
 
 #### Cache Stampede (Thundering Herd) Solutions
@@ -356,9 +363,9 @@ All 10,000 see cache miss → all query the database → DB crashes.
 Solutions:
 ```
 
-```typescript
+```javascript
 // Solution 1: Mutex Lock (Redis-based)
-async function getWithLock(key: string, fetchFn: () => Promise<any>) {
+async function getWithLock(key, fetchFn) {
   const cached = await redis.get(key);
   if (cached) return JSON.parse(cached);
 
@@ -382,7 +389,7 @@ async function getWithLock(key: string, fetchFn: () => Promise<any>) {
 }
 
 // Solution 2: Stale-While-Revalidate (serve stale, update in background)
-async function getWithSWR(key: string, fetchFn: () => Promise<any>, ttl = 3600) {
+async function getWithSWR(key, fetchFn, ttl = 3600) {
   const cached = await redis.get(key);
 
   if (cached) {
@@ -402,6 +409,7 @@ async function getWithSWR(key: string, fetchFn: () => Promise<any>, ttl = 3600) 
   await redis.setEx(key, ttl, JSON.stringify({ data, expiresAt: Date.now() + ttl * 1000 }));
   return data;
 }
+console.log('Stampede mitigation functions created');
 ```
 
 ---
@@ -412,8 +420,8 @@ Move long-running tasks out of the request-response cycle.
 
 #### BullMQ with Redis (Node.js Standard)
 
-```typescript
-import { Queue, Worker, QueueEvents } from 'bullmq';
+```javascript
+const { Queue, Worker, QueueEvents } = require('bullmq');
 
 const connection = { host: 'localhost', port: 6379 };
 
@@ -421,7 +429,7 @@ const connection = { host: 'localhost', port: 6379 };
 const emailQueue = new Queue('emails', { connection });
 const imageQueue = new Queue('image-processing', { connection });
 
-export async function POST(request: Request) {
+async function POST(request) {
   const { userId, email } = await request.json();
 
   // Don't send email synchronously — add to queue and respond immediately
@@ -453,6 +461,7 @@ emailWorker.on('failed', (job, err) => {
   console.error(`Email job ${job?.id} failed:`, err.message);
   // After all retries exhausted, job goes to the failed set (Dead Letter Queue)
 });
+console.log('Queue system set up');
 ```
 
 ---
@@ -461,9 +470,8 @@ emailWorker.on('failed', (job, err) => {
 
 #### Connection Pooling for External APIs
 
-```typescript
-import https from 'https';
-import { Agent } from 'http';
+```javascript
+const https = require('https');
 
 // Without keep-alive: new TCP connection for EVERY request (slow!)
 // With keep-alive: reuse existing TCP connection
@@ -475,10 +483,12 @@ const agent = new https.Agent({
   timeout: 5000,
 });
 
-const response = await fetch('https://api.example.com/data', {
-  // @ts-ignore — Node.js specific
-  agent,
-});
+async function fetchData() {
+  const response = await fetch('https://api.example.com/data', {
+    agent,
+  });
+  console.log('Fetch completed');
+}
 ```
 
 #### Response Compression
@@ -692,45 +702,56 @@ SELECT * FROM users WHERE LOWER(email) = 'john@example.com';
 
 #### The Classic N+1 Problem
 
-```typescript
+```javascript
+// Conceptual — requires Prisma environment
 // ❌ N+1: 1 query to get users + N queries to get posts for each user
-const users = await prisma.user.findMany(); // 1 query
+async function getNPlusOne(prisma) {
+  const users = await prisma.user.findMany(); // 1 query
 
-for (const user of users) {
-  const posts = await prisma.post.findMany({
-    where: { authorId: user.id } // 1 query PER user = N queries
-  });
-  user.posts = posts;
+  for (const user of users) {
+    const posts = await prisma.post.findMany({
+      where: { authorId: user.id } // 1 query PER user = N queries
+    });
+    user.posts = posts;
+  }
+  return users;
 }
 // Total: 1 + N queries. If N=100, that's 101 queries!
 
 // ✅ Fix 1: Eager Loading (JOIN in one query)
-const users = await prisma.user.findMany({
-  include: { posts: true } // Single query with JOIN
-});
+async function getEager(prisma) {
+  const users = await prisma.user.findMany({
+    include: { posts: true } // Single query with JOIN
+  });
+  return users;
+}
 
 // ✅ Fix 2: Selective fields to reduce data
-const users = await prisma.user.findMany({
-  select: {
-    id: true,
-    name: true,
-    posts: {
-      select: { id: true, title: true, createdAt: true } // Only what you need
+async function getSelective(prisma) {
+  const users = await prisma.user.findMany({
+    select: {
+      id: true,
+      name: true,
+      posts: {
+        select: { id: true, title: true, createdAt: true } // Only what you need
+      }
     }
-  }
-});
+  });
+  return users;
+}
+console.log('N+1 query examples defined');
 ```
 
 #### DataLoader Pattern — For GraphQL and Complex Batching
 
-```typescript
-import DataLoader from 'dataloader';
+```javascript
+const DataLoader = require('dataloader');
 
 // DataLoader batches multiple individual load() calls into ONE query
 // Using the Event Loop's microtask queue
 
 const postLoader = new DataLoader(
-  async (userIds: readonly string[]) => {
+  async (userIds) => {
     // Called ONCE with all accumulated IDs
     console.log(`Fetching posts for ${userIds.length} users in ONE query`);
 
@@ -744,7 +765,7 @@ const postLoader = new DataLoader(
       if (!acc[post.author_id]) acc[post.author_id] = [];
       acc[post.author_id].push(post);
       return acc;
-    }, {} as Record<string, Post[]>);
+    }, {});
 
     return userIds.map(id => postsByUserId[id] ?? []);
   },
@@ -757,7 +778,7 @@ const postLoader = new DataLoader(
 // Usage in GraphQL resolvers
 const resolvers = {
   User: {
-    posts: (user: User) => postLoader.load(user.id), // Deferred!
+    posts: (user) => postLoader.load(user.id), // Deferred!
     // Multiple calls to postLoader.load() in the same tick are batched
   }
 };
@@ -765,12 +786,14 @@ const resolvers = {
 // In a single GraphQL query fetching 50 users + their posts:
 // Without DataLoader: 51 queries
 // With DataLoader: 2 queries (1 for users, 1 for ALL their posts)
+console.log('DataLoader and resolvers initialized');
 ```
 
 #### Detection: Find N+1 in Development
 
-```typescript
+```javascript
 // Prisma query logging
+const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient({
   log: [
     { emit: 'event', level: 'query' },
@@ -824,9 +847,9 @@ ORDER BY id
 LIMIT 10;
 ```
 
-```typescript
+```javascript
 // Prisma cursor pagination
-async function getPosts(cursor?: string, pageSize = 10) {
+async function getPosts(cursor, pageSize = 10) {
   const posts = await prisma.post.findMany({
     take: pageSize + 1, // Take one extra to check if there's a next page
     cursor: cursor ? { id: cursor } : undefined,
@@ -840,6 +863,7 @@ async function getPosts(cursor?: string, pageSize = 10) {
 
   return { items, nextCursor, hasNextPage };
 }
+console.log('Cursor pagination function created');
 ```
 
 #### Batch Large Updates
@@ -945,26 +969,34 @@ FOR EACH STATEMENT EXECUTE FUNCTION refresh_user_stats();
 
 #### Practical Example: Analytics Dashboard
 
-```typescript
+```javascript
+// Conceptual — requires Prisma environment
 // Instead of this query running on EVERY dashboard page load (2-5 seconds):
-const stats = await prisma.$queryRaw`
-  SELECT
-    DATE_TRUNC('month', created_at) as month,
-    COUNT(*) as orders,
-    SUM(total_amount) as revenue,
-    AVG(total_amount) as avg_order_value
-  FROM orders
-  WHERE created_at >= NOW() - INTERVAL '12 months'
-  GROUP BY DATE_TRUNC('month', created_at)
-  ORDER BY month DESC
-`; // Scans millions of rows!
+async function getStatsSlow(prisma) {
+  const stats = await prisma.$queryRaw`
+    SELECT
+      DATE_TRUNC('month', created_at) as month,
+      COUNT(*) as orders,
+      SUM(total_amount) as revenue,
+      AVG(total_amount) as avg_order_value
+    FROM orders
+    WHERE created_at >= NOW() - INTERVAL '12 months'
+    GROUP BY DATE_TRUNC('month', created_at)
+    ORDER BY month DESC
+  `; // Scans millions of rows!
+  return stats;
+}
 
 // Use a Materialized View refreshed hourly:
-const stats = await prisma.$queryRaw`
-  SELECT * FROM monthly_sales_mv
-  ORDER BY month DESC
-  LIMIT 12
-`; // Instant!
+async function getStatsFast(prisma) {
+  const stats = await prisma.$queryRaw`
+    SELECT * FROM monthly_sales_mv
+    ORDER BY month DESC
+    LIMIT 12
+  `; // Instant!
+  return stats;
+}
+console.log('Stats queries defined');
 ```
 
 ---
@@ -1232,8 +1264,8 @@ COMMIT;
 ```
 
 **Retry logic for SERIALIZABLE transactions:**
-```typescript
-async function bookSeatWithRetry(userId: string, maxRetries = 3): Promise<void> {
+```javascript
+async function bookSeatWithRetry(userId, maxRetries = 3) {
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
       await prisma.$transaction(async (tx) => {
@@ -1245,11 +1277,12 @@ async function bookSeatWithRetry(userId: string, maxRetries = 3): Promise<void> 
           data: { available: false, userId },
         });
       });
+      console.log('Seat booked successfully');
       return; // Success
-    } catch (err: any) {
+    } catch (err) {
       if (err.code === 'P2034' || err.message?.includes('40001')) {
         // Serialization failure — retry
-        await sleep(Math.random() * 100 * (attempt + 1)); // Jittered backoff
+        await new Promise(r => setTimeout(r, Math.random() * 100 * (attempt + 1))); // Jittered backoff
         continue;
       }
       throw err; // Different error — don't retry
@@ -1257,6 +1290,7 @@ async function bookSeatWithRetry(userId: string, maxRetries = 3): Promise<void> 
   }
   throw new Error('Max retries exceeded');
 }
+console.log('Retry logic defined');
 ```
 
 ---
@@ -1276,11 +1310,11 @@ PostgreSQL **automatically detects deadlocks** and kills one transaction with:
 
 #### Prevention: Always Lock in Consistent Order
 
-```typescript
+```javascript
 // ❌ DEADLOCK PRONE: Different transactions lock in different orders
 // Transaction 1: locks account 1, then account 2
 // Transaction 2: locks account 2, then account 1
-async function transfer_UNSAFE(fromId: string, toId: string, amount: number) {
+async function transfer_UNSAFE(fromId, toId, amount) {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT * FROM accounts WHERE id = ${fromId} FOR UPDATE`;
     await tx.$executeRaw`SELECT * FROM accounts WHERE id = ${toId} FOR UPDATE`;
@@ -1289,7 +1323,7 @@ async function transfer_UNSAFE(fromId: string, toId: string, amount: number) {
 }
 
 // ✅ SAFE: Always lock the lower ID first (consistent ordering)
-async function transfer_SAFE(fromId: string, toId: string, amount: number) {
+async function transfer_SAFE(fromId, toId, amount) {
   // Sort IDs to ensure consistent lock order regardless of transfer direction
   const [firstId, secondId] = [fromId, toId].sort();
 
@@ -1304,6 +1338,7 @@ async function transfer_SAFE(fromId: string, toId: string, amount: number) {
     const fromAcc = firstId === fromId ? first : second;
     // ... perform the transfer
   });
+  console.log('Safe transfer complete');
 }
 ```
 
@@ -1324,12 +1359,12 @@ LIMIT 1
 FOR UPDATE SKIP LOCKED; -- Jump over any row being processed by another worker
 ```
 
-```typescript
+```javascript
 // Prisma implementation of a safe job queue
 async function processNextJob() {
   return prisma.$transaction(async (tx) => {
     // Select and lock one pending job, skipping any already being processed
-    const job = await tx.$queryRaw<Job[]>`
+    const job = await tx.$queryRaw`
       SELECT * FROM jobs
       WHERE status = 'pending'
       ORDER BY priority DESC, created_at ASC
@@ -1345,6 +1380,7 @@ async function processNextJob() {
       data: { status: 'processing', startedAt: new Date() },
     });
 
+    console.log(`Processing job ${job[0].id}`);
     return job[0];
   });
 }

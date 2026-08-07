@@ -84,16 +84,13 @@ ARIA attributes bridge the gap when native HTML cannot express complex, interact
   - `role="dialog"` + `aria-modal="true"`: Indicates a modal window that traps focus.
   - `aria-disabled="true"` vs `disabled`: `disabled` removes the element from the tab order. `aria-disabled="true"` keeps it in the tab order but announces it as disabled.
 
-```tsx
+```jsx
+// Conceptual — requires React/Next.js environment
 // Accessible Accordion Example
 import React, { useState, useId } from 'react';
 
-type AccordionProps = {
-  title: string;
-  children: React.ReactNode;
-};
-
-export const Accordion = ({ title, children }: AccordionProps) => {
+// @param props { title, children }
+export const Accordion = ({ title, children }) => {
   const [isOpen, setIsOpen] = useState(false);
   const contentId = useId();
   const headerId = useId();
@@ -137,19 +134,20 @@ Every interactive element must be operable via a keyboard.
   - Moving focus: When opening a modal, focus should move to the first interactive element. When closing, return to the trigger.
   - Focus trapping: Essential for modals to prevent the user from tabbing to elements behind the overlay.
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // React useFocusTrap hook implementation
-import { useEffect, useRef, RefObject } from 'react';
+import { useEffect, useRef } from 'react';
 
-export const useFocusTrap = (isActive: boolean): RefObject<HTMLDivElement> => {
-  const containerRef = useRef<HTMLDivElement>(null);
+export const useFocusTrap = (isActive) => {
+  const containerRef = useRef(null);
 
   useEffect(() => {
     if (!isActive) return;
     const container = containerRef.current;
     if (!container) return;
 
-    const focusableElements = container.querySelectorAll<HTMLElement>(
+    const focusableElements = container.querySelectorAll(
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
     );
     if (focusableElements.length === 0) return;
@@ -157,7 +155,7 @@ export const useFocusTrap = (isActive: boolean): RefObject<HTMLDivElement> => {
     const firstElement = focusableElements[0];
     const lastElement = focusableElements[focusableElements.length - 1];
 
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleKeyDown = (e) => {
       if (e.key !== 'Tab') return;
       if (e.shiftKey) {
         if (document.activeElement === firstElement) {
@@ -215,7 +213,8 @@ export const useFocusTrap = (isActive: boolean): RefObject<HTMLDivElement> => {
 - **Focus management:** Utilize `useRef` heavily to imperatively move focus.
 - **Route Change Announcements:**
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // Announcing route changes in SPAs
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
@@ -462,7 +461,8 @@ CMD ["node", "server.js"]
 
 Focus trapping is mandatory for accessible modals. When a modal opens, keyboard focus must be confined within it.
 
-```typescript
+```jsx
+// React/JSX — requires React environment
 import { useEffect, useRef } from 'react';
 
 const FOCUSABLE_SELECTORS = [
@@ -474,15 +474,15 @@ const FOCUSABLE_SELECTORS = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
-export function useFocusTrap(isActive: boolean) {
-  const containerRef = useRef<HTMLDivElement>(null);
+export function useFocusTrap(isActive) {
+  const containerRef = useRef(null);
 
   useEffect(() => {
     if (!isActive || !containerRef.current) return;
 
     const container = containerRef.current;
     const focusableElements = Array.from(
-      container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)
+      container.querySelectorAll(FOCUSABLE_SELECTORS)
     ).filter(el => !el.closest('[hidden]'));
 
     if (focusableElements.length === 0) return;
@@ -493,7 +493,7 @@ export function useFocusTrap(isActive: boolean) {
     // Move focus into the trap
     firstFocusable.focus();
 
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleKeyDown = (e) => {
       if (e.key !== 'Tab') return;
 
       if (e.shiftKey) {
@@ -519,9 +519,10 @@ export function useFocusTrap(isActive: boolean) {
 }
 
 // Accessible Modal using the hook
-function Modal({ isOpen, onClose, title, children }: ModalProps) {
+// @param props { isOpen, onClose, title, children }
+function Modal({ isOpen, onClose, title, children }) {
   const containerRef = useFocusTrap(isOpen);
-  const triggerRef = useRef<HTMLButtonElement>(null); // Button that opened the modal
+  const triggerRef = useRef(null); // Button that opened the modal
 
   // Return focus to trigger when modal closes
   useEffect(() => {
@@ -532,7 +533,7 @@ function Modal({ isOpen, onClose, title, children }: ModalProps) {
 
   // Close on Escape
   useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
+    const handleEsc = (e) => {
       if (e.key === 'Escape') onClose();
     };
     if (isOpen) document.addEventListener('keydown', handleEsc);
@@ -563,8 +564,9 @@ function Modal({ isOpen, onClose, title, children }: ModalProps) {
 
 Screen readers announce new pages when doing a full page load. In SPAs with client-side routing, there is **no page reload** — screen reader users get no feedback that navigation happened.
 
-```typescript
-// components/RouteAnnouncer.tsx
+```jsx
+// React/JSX — requires React environment
+// components/RouteAnnouncer.jsx
 'use client';
 
 import { useEffect, useRef } from 'react';
@@ -572,7 +574,7 @@ import { usePathname } from 'next/navigation';
 
 export function RouteAnnouncer() {
   const pathname = usePathname();
-  const announcerRef = useRef<HTMLParagraphElement>(null);
+  const announcerRef = useRef(null);
   const isFirstRender = useRef(true);
 
   useEffect(() => {
@@ -622,8 +624,9 @@ export function RouteAnnouncer() {
   );
 }
 
-// Add to app/layout.tsx
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+// Add to app/layout.jsx
+// @param props { children }
+export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body>
@@ -678,7 +681,8 @@ Container queries let components respond to their **container's size**, not the 
 }
 ```
 
-```tsx
+```jsx
+// Conceptual — requires React/Next.js environment
 // The SAME Card component works in a narrow sidebar AND a wide main area
 // No prop drilling needed for layout changes!
 function Page() {
@@ -759,8 +763,9 @@ nav li:has(a[aria-current="page"]) {
 }
 ```
 
-```typescript
-// In Next.js — import CSS layers in correct order in layout.tsx
+```javascript
+// Conceptual — requires React/Next.js environment
+// In Next.js — import CSS layers in correct order in layout.jsx
 import '@/styles/reset.css';      // @layer reset
 import '@/styles/base.css';       // @layer base
 import '@/styles/components.css'; // @layer components
@@ -976,9 +981,9 @@ ENV HOSTNAME "0.0.0.0"
 CMD ["node", "server.js"]
 ```
 
-```ts
-// next.config.ts — Required for standalone Dockerfile
-const config: NextConfig = {
+```javascript
+// next.config.js — Required for standalone Dockerfile
+const config = {
   output: 'standalone', // ← Copies only needed files into .next/standalone
 };
 ```
@@ -1028,19 +1033,19 @@ volumes:
 
 SSE provides real-time server → client streaming over a single HTTP connection. Simpler than WebSockets for one-way data flow.
 
-```typescript
-// app/api/events/route.ts
-import { NextRequest } from 'next/server';
+```javascript
+// Next.js App Router — requires Next.js project
+// app/api/events/route.js
 
 export const runtime = 'nodejs'; // Required — Edge runtime doesn't support streaming responses well
 export const dynamic = 'force-dynamic'; // Prevent caching of this route
 
-export async function GET(request: NextRequest) {
+export async function GET(request) {
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
     async start(controller) {
-      const sendEvent = (event: string, data: unknown) => {
+      const sendEvent = (event, data) => {
         // SSE format: event name + JSON data + double newline
         const message = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
         controller.enqueue(encoder.encode(message));
@@ -1080,19 +1085,24 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+```
 
+```jsx
+// React/JSX — requires React environment
 // Client-side hook
-function useServerSentEvents<T>(url: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [status, setStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
+import { useState, useEffect } from 'react';
+
+function useServerSentEvents(url) {
+  const [data, setData] = useState(null);
+  const [status, setStatus] = useState('connecting');
 
   useEffect(() => {
     const eventSource = new EventSource(url);
 
     eventSource.addEventListener('connected', () => setStatus('connected'));
 
-    eventSource.addEventListener('update', (e: MessageEvent) => {
-      setData(JSON.parse(e.data) as T);
+    eventSource.addEventListener('update', (e) => {
+      setData(JSON.parse(e.data));
     });
 
     eventSource.onerror = () => {

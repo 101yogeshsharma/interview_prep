@@ -44,7 +44,8 @@
 
 #### Side-by-Side Code Examples
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // ========== constructor → useState ==========
 // Class
 class MyComp extends React.Component {
@@ -62,7 +63,8 @@ function MyComp() {
 }
 ```
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // ========== componentDidMount → useEffect(fn, []) ==========
 // Class
 componentDidMount() {
@@ -76,7 +78,8 @@ useEffect(() => {
 }, []);
 ```
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // ========== componentDidUpdate → useEffect(fn, [deps]) ==========
 // Class
 componentDidUpdate(prevProps) {
@@ -90,7 +93,7 @@ useEffect(() => {
   fetchData(id);
 }, [id]); // Only runs when id changes
 
-// Hook: Strictly replicate componentDidUpdate (skip mount)
+// Hook replicate componentDidUpdate (skip mount)
 const isMounted = useRef(false);
 useEffect(() => {
   if (!isMounted.current) {
@@ -101,7 +104,8 @@ useEffect(() => {
 }, [id]);
 ```
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // ========== componentWillUnmount → useEffect cleanup ==========
 // Class
 componentWillUnmount() {
@@ -120,7 +124,8 @@ useEffect(() => {
 }, []);
 ```
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // ========== shouldComponentUpdate → React.memo ==========
 // Class
 shouldComponentUpdate(nextProps, nextState) {
@@ -132,22 +137,20 @@ const MyComp = React.memo(
   ({ value }) => <div>{value}</div>,
   (prevProps, nextProps) => prevProps.value === nextProps.value // Return true to SKIP
 );
-// ⚠️ GOTCHA: Class returns true to render; React.memo returns true to SKIP
+// ⚠️ GOTCHA returns true to render; React.memo returns true to SKIP
 ```
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // ========== Error Boundary (class only — no hook equivalent) ==========
-class ErrorBoundary extends React.Component<
-  { children: React.ReactNode; fallback: React.ReactNode },
-  { hasError: boolean; error: Error | null }
-> {
+class ErrorBoundary extends React.Component {
   state = { hasError: false, error: null };
 
-  static getDerivedStateFromError(error: Error) {
+  static getDerivedStateFromError(error) {
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, info: React.ErrorInfo) {
+  componentDidCatch(error, info.ErrorInfo) {
     logErrorToService(error, info.componentStack);
   }
 
@@ -169,15 +172,16 @@ class ErrorBoundary extends React.Component<
 
 #### `useLocalStorage` — Persist State with Cross-Tab Sync
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useState, useEffect, useCallback } from 'react';
 
-function useLocalStorage<T>(key: string, initialValue: T) {
-  const readValue = useCallback((): T => {
+function useLocalStorage(key: string, initialValue) {
+  const readValue = useCallback(() => {
     if (typeof window === 'undefined') return initialValue;
     try {
       const item = window.localStorage.getItem(key);
-      return item ? (JSON.parse(item) as T) : initialValue;
+      return item ? (JSON.parse(item) ) : initialValue;
     } catch {
       return initialValue;
     }
@@ -185,7 +189,7 @@ function useLocalStorage<T>(key: string, initialValue: T) {
 
   const [storedValue, setStoredValue] = useState<T>(readValue);
 
-  const setValue = useCallback((value: T | ((val: T) => T)) => {
+  const setValue = useCallback((value | ((val) => T)) => {
     try {
       const valueToStore = value instanceof Function ? value(storedValue) : value;
       setStoredValue(valueToStore);
@@ -198,29 +202,30 @@ function useLocalStorage<T>(key: string, initialValue: T) {
   }, [key, storedValue]);
 
   useEffect(() => {
-    const handleStorageChange = (e: StorageEvent | CustomEvent) => {
-      if ((e as StorageEvent).key === key || (e as CustomEvent).detail === key) {
+    const handleStorageChange = (e | CustomEvent) => {
+      if ((e ).key === key || (e ).detail === key) {
         setStoredValue(readValue());
       }
     };
-    window.addEventListener('storage', handleStorageChange as EventListener);
-    window.addEventListener('local-storage', handleStorageChange as EventListener);
+    window.addEventListener('storage', handleStorageChange );
+    window.addEventListener('local-storage', handleStorageChange );
     return () => {
-      window.removeEventListener('storage', handleStorageChange as EventListener);
-      window.removeEventListener('local-storage', handleStorageChange as EventListener);
+      window.removeEventListener('storage', handleStorageChange );
+      window.removeEventListener('local-storage', handleStorageChange );
     };
   }, [key, readValue]);
 
-  return [storedValue, setValue] as const;
+  return [storedValue, setValue] ;
 }
 ```
 
 #### `useDebounce` — Debounce a Value
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useState, useEffect } from 'react';
 
-function useDebounce<T>(value: T, delay: number): T {
+function useDebounce(value, delay: number) {
   const [debouncedValue, setDebouncedValue] = useState<T>(value);
 
   useEffect(() => {
@@ -249,10 +254,11 @@ function SearchBar() {
 
 #### `useThrottle` — Throttle a Value
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useState, useEffect, useRef } from 'react';
 
-function useThrottle<T>(value: T, limit: number): T {
+function useThrottle(value, limit: number) {
   const [throttledValue, setThrottledValue] = useState<T>(value);
   const lastRan = useRef<number>(Date.now());
 
@@ -274,16 +280,16 @@ function useThrottle<T>(value: T, limit: number): T {
 
 #### `useFetch` — Data Fetching with AbortController
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useState, useEffect } from 'react';
 
-type FetchState<T> = {
-  data: T | null;
+// type definition removed
   loading: boolean;
   error: string | null;
 };
 
-function useFetch<T>(url: string): FetchState<T> {
+function useFetch(url: string) {
   const [state, setState] = useState<FetchState<T>>({
     data: null,
     loading: true,
@@ -297,7 +303,7 @@ function useFetch<T>(url: string): FetchState<T> {
     fetch(url, { signal: controller.signal })
       .then(res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-        return res.json() as Promise<T>;
+        return res.json() ;
       })
       .then(data => setState({ data, loading: false, error: null }))
       .catch(err => {
@@ -315,7 +321,8 @@ function useFetch<T>(url: string): FetchState<T> {
 
 #### `useMediaQuery` — Responsive Breakpoints
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useState, useEffect } from 'react';
 
 function useMediaQuery(query: string): boolean {
@@ -326,7 +333,7 @@ function useMediaQuery(query: string): boolean {
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(query);
-    const handler = (e: MediaQueryListEvent) => setMatches(e.matches);
+    const handler = (e) => setMatches(e.matches);
 
     mediaQuery.addEventListener('change', handler);
     setMatches(mediaQuery.matches); // Sync initial value
@@ -346,15 +353,14 @@ function ResponsiveNav() {
 
 #### `useIntersectionObserver` — Visibility Detection
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useEffect, useRef, useState } from 'react';
 
-interface UseIntersectionObserverOptions extends IntersectionObserverInit {
-  freezeOnceVisible?: boolean;
-}
+// @param object
 
 function useIntersectionObserver(
-  options: UseIntersectionObserverOptions = {}
+  options = {}
 ): [React.RefObject<HTMLDivElement>, boolean] {
   const { threshold = 0, root = null, rootMargin = '0%', freezeOnceVisible = false } = options;
   const ref = useRef<HTMLDivElement>(null);
@@ -379,7 +385,7 @@ function useIntersectionObserver(
   return [ref, isVisible];
 }
 
-// Usage: Animate on scroll
+// Usage on scroll
 function AnimatedCard({ children }) {
   const [ref, isVisible] = useIntersectionObserver({ threshold: 0.2, freezeOnceVisible: true });
 
@@ -396,10 +402,11 @@ function AnimatedCard({ children }) {
 
 #### `usePrevious` — Track Previous Value
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useRef, useEffect } from 'react';
 
-function usePrevious<T>(value: T): T | undefined {
+function usePrevious(value) | undefined {
   const ref = useRef<T | undefined>(undefined);
 
   useEffect(() => {
@@ -425,17 +432,17 @@ function Counter() {
 
 #### `useClickOutside` — Close Dropdowns/Modals
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useEffect, RefObject } from 'react';
 
-function useClickOutside<T extends HTMLElement>(
-  ref: RefObject<T>,
-  handler: (event: MouseEvent | TouchEvent) => void
-): void {
+function useClickOutside(
+  ref,
+  handler): void {
   useEffect(() => {
-    const listener = (event: MouseEvent | TouchEvent) => {
+    const listener = (event | TouchEvent) => {
       // Do nothing if clicking ref's element or descendants
-      if (!ref.current || ref.current.contains(event.target as Node)) return;
+      if (!ref.current || ref.current.contains(event.target )) return;
       handler(event);
     };
 
@@ -467,15 +474,16 @@ function Dropdown() {
 
 #### `useAsync` — Async State Machine
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useReducer, useCallback } from 'react';
 
-type Status = 'idle' | 'pending' | 'success' | 'error';
-type AsyncState<T> = { status: Status; data: T | null; error: Error | null };
+// type definition removed
+// type definition removed data | null; error | null };
 
-function useAsync<T>(asyncFn: (...args: any[]) => Promise<T>) {
+function useAsync(asyncFn) {
   const [state, dispatch] = useReducer(
-    (s: AsyncState<T>, a: Partial<AsyncState<T>>) => ({ ...s, ...a }),
+    (s, a>) => ({ ...s, ...a }),
     { status: 'idle', data: null, error: null }
   );
 
@@ -486,7 +494,7 @@ function useAsync<T>(asyncFn: (...args: any[]) => Promise<T>) {
       dispatch({ status: 'success', data });
       return data;
     } catch (error) {
-      dispatch({ status: 'error', error: error as Error });
+      dispatch({ status: 'error', error: error  });
       throw error;
     }
   }, [asyncFn]);
@@ -511,13 +519,14 @@ function CreatePost() {
 
 #### `useEventListener` — Typed Generic Event Listener
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { useEffect, useRef } from 'react';
 
-function useEventListener<K extends keyof WindowEventMap>(
-  eventName: K,
-  handler: (event: WindowEventMap[K]) => void,
-  element: Window | HTMLElement | null = window,
+function useEventListener(
+  eventName,
+  handler,
+  element | HTMLElement | null = window,
   options?: boolean | AddEventListenerOptions
 ): void {
   const handlerRef = useRef(handler);
@@ -529,7 +538,7 @@ function useEventListener<K extends keyof WindowEventMap>(
   useEffect(() => {
     if (!element?.addEventListener) return;
 
-    const wrappedHandler = (event: Event) => handlerRef.current(event as WindowEventMap[K]);
+    const wrappedHandler = (event) => handlerRef.current(event );
 
     element.addEventListener(eventName, wrappedHandler, options);
     return () => element.removeEventListener(eventName, wrappedHandler, options);
@@ -558,23 +567,21 @@ A HOC is a function that takes a component and returns a new enhanced component.
 
 #### Full TypeScript `withAuth` HOC
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import React, { ComponentType } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from './useSession';
 
-interface WithAuthOptions {
-  requiredRole?: 'admin' | 'user';
-  redirectTo?: string;
-}
+// @param object
 
-export function withAuth<P extends object>(
-  WrappedComponent: ComponentType<P>,
-  options: WithAuthOptions = {}
+export function withAuth(
+  WrappedComponent,
+  options = {}
 ) {
   const { requiredRole, redirectTo = '/login' } = options;
 
-  function WithAuthComponent(props: P) {
+  function WithAuthComponent(props) {
     const { session, loading } = useSession();
     const router = useRouter();
 
@@ -607,7 +614,8 @@ const AdminDashboard = withAuth(Dashboard, { requiredRole: 'admin' });
 
 #### HOC Composition
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import { compose } from 'redux'; // or implement yourself
 
 // Compose multiple HOCs (right-to-left execution)
@@ -623,14 +631,15 @@ const EnhancedComponent = enhance(BaseComponent);
 
 #### HOC Pitfalls
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // ❌ Ref won't reach the wrapped component
 const Enhanced = withLogger(MyInput);
 <Enhanced ref={inputRef} /> // ref points to HOC, not MyInput!
 
 // ✅ Use forwardRef
-function withLogger<P extends object>(WrappedComponent: ComponentType<P>) {
-  const HOC = React.forwardRef<HTMLInputElement, P>((props, ref) => {
+function withLogger(WrappedComponent) {
+  const HOC = React.forwardRef((props, ref) => {
     console.log('Props:', props);
     return <WrappedComponent {...props} ref={ref} />;
   });
@@ -650,14 +659,15 @@ function withLogger<P extends object>(WrappedComponent: ComponentType<P>) {
 - **Priority scheduling:** High-priority updates (user input) interrupt low-priority (background data)
 - **Incremental rendering:** Split work into chunks, spread across frames
 
-```tsx
-// useTransition: Mark non-urgent state updates
+```jsx
+// React/JSX — requires React environment
+// useTransition non-urgent state updates
 function SearchPage() {
   const [input, setInput] = useState('');
   const [results, setResults] = useState([]);
   const [isPending, startTransition] = useTransition();
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (e.ChangeEvent<HTMLInputElement>) => {
     setInput(e.target.value); // Urgent: update input immediately
     startTransition(() => {
       setResults(searchItems(e.target.value)); // Non-urgent: can defer
@@ -673,7 +683,7 @@ function SearchPage() {
   );
 }
 
-// useDeferredValue: Defer an expensive computation's effect
+// useDeferredValue an expensive computation's effect
 function FilteredList({ filter }: { filter: string }) {
   const deferredFilter = useDeferredValue(filter);
   // List renders with stale filter until new filter computation is ready
@@ -687,18 +697,16 @@ function FilteredList({ filter }: { filter: string }) {
 
 #### Compound Components Pattern
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // Create a compound API like <Select><Select.Option/></Select>
 const SelectContext = React.createContext<{
   value: string;
-  onChange: (val: string) => void;
-} | null>(null);
+  onChange);
 
 function Select({ value, onChange, children }: {
   value: string;
-  onChange: (val: string) => void;
-  children: React.ReactNode;
-}) {
+  onChange) {
   return (
     <SelectContext.Provider value={{ value, onChange }}>
       <div className="select">{children}</div>
@@ -909,10 +917,10 @@ console.log(BankAccount.getBalance()); // 100
 #### Use Case 2: Memoization
 
 ```javascript
-function memoize<T extends (...args: any[]) => any>(fn: T): T {
+function memoize<T extends (...args: any[]) => any>(fn) {
   const cache = new Map<string, ReturnType<T>>();
 
-  return ((...args: Parameters<T>) => {
+  return ((...args) => {
     const key = JSON.stringify(args);
     if (cache.has(key)) {
       console.log('Cache hit!');
@@ -921,29 +929,33 @@ function memoize<T extends (...args: any[]) => any>(fn: T): T {
     const result = fn(...args);
     cache.set(key, result);
     return result;
-  }) as T;
+  }) ;
 }
 
 const expensiveFib = memoize((n: number): number => {
   if (n <= 1) return n;
   return expensiveFib(n - 1) + expensiveFib(n - 2);
 });
+
+// Test
+const testFib = memoize((n) => (n <= 1 ? n : testFib(n-1) + testFib(n-2)));
+console.log(testFib(10));
 ```
 
 #### Use Case 3: `once()` — Run Only Once
 
 ```javascript
-function once<T extends (...args: any[]) => any>(fn: T): T {
+function once<T extends (...args: any[]) => any>(fn) {
   let called = false;
-  let result: ReturnType<T>;
+  let result;
 
-  return ((...args: Parameters<T>) => {
+  return ((...args) => {
     if (!called) {
       called = true;
       result = fn(...args);
     }
     return result;
-  }) as T;
+  }) ;
 }
 
 const initialize = once(() => {
@@ -953,12 +965,17 @@ const initialize = once(() => {
 
 initialize(); // Initialized! Returns { db: ... }
 initialize(); // Returns same { db: ... } without re-running
+
+// Test
+const init = once(() => { console.log('Init'); return 1; });
+console.log(init());
+console.log(init());
 ```
 
 #### Use Case 4: Currying
 
 ```javascript
-function curry<T>(fn: (...args: any[]) => T) {
+function curry(fn) {
   return function curried(...args: any[]): any {
     if (args.length >= fn.length) {
       return fn.apply(this, args);
@@ -973,6 +990,10 @@ const add = curry((a: number, b: number, c: number) => a + b + c);
 const add5 = add(5);       // Partially applied
 const add5and3 = add5(3);  // More partial application
 add5and3(2); // 10
+
+// Test
+const addTest = curry((a, b, c) => a + b + c);
+console.log(addTest(1)(2)(3));
 ```
 
 #### The Classic Loop Bug
@@ -1016,6 +1037,9 @@ Array.prototype.myMap = function(callback, thisArg) {
   }
   return result;
 };
+
+// Test
+console.log([1, 2, 3].myMap(x => x * 2));
 ```
 
 #### `Array.prototype.reduce`
@@ -1041,6 +1065,9 @@ Array.prototype.myReduce = function(callback, initialValue) {
   }
   return accumulator;
 };
+
+// Test
+console.log([1, 2, 3].myReduce((a, b) => a + b, 0));
 ```
 
 #### `Array.prototype.flat`
@@ -1137,6 +1164,9 @@ Promise.myAll = function(promises) {
     });
   });
 };
+
+// Test
+Promise.myAll([Promise.resolve(1), Promise.resolve(2)]).then(console.log);
 ```
 
 #### `Promise.allSettled`
@@ -1151,6 +1181,9 @@ Promise.myAllSettled = function(promises) {
     )
   );
 };
+
+// Test
+Promise.myAllSettled([Promise.resolve(1), Promise.reject(2)]).then(console.log);
 ```
 
 #### `Promise.race`
@@ -1164,6 +1197,9 @@ Promise.myRace = function(promises) {
     });
   });
 };
+
+// Test
+Promise.myRace([Promise.resolve(1), Promise.resolve(2)]).then(console.log);
 ```
 
 ---

@@ -31,7 +31,8 @@
 
 **When it doesn't:** When a component receives unstable references (a newly created object or inline arrow function on every parent render). The memoization check itself has a cost — applying it to cheap components that frequently get new props is counterproductive.
 
-```tsx
+```jsx
+// React — requires React environment
 // ❌ React.memo is useless here — onClick is a NEW function every render
 const Parent = () => {
   const [count, setCount] = useState(0);
@@ -69,7 +70,8 @@ const Parent = () => {
 - **`useMemo`**: Caches the **result** of a calculation between renders.
 - **`useCallback`**: Caches a **function definition** (`≡ useMemo(() => fn, deps)`).
 
-```tsx
+```javascript
+// React — requires React environment
 // useMemo — expensive computation
 const sortedList = useMemo(
   () => items.sort((a, b) => b.value - a.value),
@@ -78,7 +80,7 @@ const sortedList = useMemo(
 
 // useCallback — stable function reference
 const handleSubmit = useCallback(
-  async (data: FormData) => {
+  async (data) => {
     await submitForm(data, userId);
   },
   [userId] // Recreate only when userId changes
@@ -91,7 +93,8 @@ const handleSubmit = useCallback(
 
 The React Compiler (formerly React Forget) automatically memoizes values and functions during compilation — making manual `useMemo`, `useCallback`, and `React.memo` largely unnecessary.
 
-```tsx
+```jsx
+// React — requires React environment
 // Before React Compiler
 const ExpensiveComponent = React.memo(({ data }) => {
   const processed = useMemo(() => heavyProcess(data), [data]);
@@ -123,9 +126,13 @@ function memoize(fn) {
 
 // Usage
 const expensiveFn = memoize((n) => {
-  // Simulated heavy computation
+  console.log('Computing...');
   return n * 2;
 });
+
+console.log(expensiveFn(5)); // Output: Computing... 
+ 10
+console.log(expensiveFn(5)); // Output: 10 (cached)
 ```
 
 #### Senior Decision Framework: When to Add Memoization
@@ -143,7 +150,8 @@ Otherwise: **skip it**.
 
 #### React.lazy + Suspense
 
-```tsx
+```jsx
+// React — requires React environment
 import React, { Suspense } from 'react';
 
 const HeavyChart = React.lazy(() => import('./HeavyChart'));
@@ -165,7 +173,8 @@ function Dashboard() {
 
 #### next/dynamic (Next.js)
 
-```tsx
+```jsx
+// Next.js — requires Next.js environment
 import dynamic from 'next/dynamic';
 
 // Disable SSR for browser-only libraries (e.g., heavy charting)
@@ -183,7 +192,8 @@ const Modal = dynamic(
 
 #### Image Lazy Loading
 
-```tsx
+```jsx
+// Next.js — requires Next.js environment
 // ✅ next/image: auto-lazy, auto-WebP/AVIF, prevents CLS
 import Image from 'next/image';
 
@@ -218,7 +228,8 @@ Each route in Next.js is automatically a separate chunk. No config needed.
 
 #### Component-Based Splitting
 
-```tsx
+```javascript
+// Next.js — requires Next.js environment
 // Only load the PDF export library when user clicks Export
 const handleExport = async () => {
   const { jsPDF } = await import('jspdf'); // Dynamic import on demand
@@ -237,7 +248,7 @@ const HeavyEditor = dynamic(() => import('./RichTextEditor'), {
 
 Tree shaking removes unused code from bundles. **Barrel files** (`index.ts` exporting multiple modules) can accidentally defeat it:
 
-```typescript
+```javascript
 // ❌ Barrel file anti-pattern
 // components/index.ts — exports EVERYTHING
 export { Button } from './Button';     // 2KB
@@ -273,7 +284,8 @@ Look for: duplicated packages, `moment.js` (use `date-fns`), unnecessarily large
 
 #### Prefetching for Instant Navigation
 
-```tsx
+```jsx
+// Next.js — requires Next.js environment
 import Link from 'next/link';
 
 // Next.js automatically prefetches in-viewport links during idle time
@@ -324,7 +336,12 @@ function debounce(func, wait, { leading = false, trailing = true } = {}) {
 }
 
 // Usage
+const searchAPI = (query) => console.log(`Searching for: ${query}`);
 const debouncedSearch = debounce(searchAPI, 300);
+
+debouncedSearch('a');
+debouncedSearch('ab');
+debouncedSearch('abc'); // Only 'abc' will be logged after 300ms
 ```
 
 #### Implement Throttle from Scratch
@@ -351,14 +368,23 @@ function throttle(func, limit) {
     }
   };
 }
+
+// Usage
+const handleScroll = () => console.log('Scroll event processed at', new Date().toISOString());
+const throttledScroll = throttle(handleScroll, 1000);
+
+throttledScroll(); // Fires immediately
+throttledScroll(); // Ignored
+setTimeout(throttledScroll, 1200); // Fires after 1.2s
 ```
 
 #### React Custom Hooks
 
-```tsx
+```jsx
+// React — requires React environment
 // useDebounce — debounce a value (not a function)
-function useDebounce<T>(value: T, delay: number): T {
-  const [debouncedValue, setDebouncedValue] = useState<T>(value);
+function useDebounce(value, delay) {
+  const [debouncedValue, setDebouncedValue] = useState(value);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -387,15 +413,12 @@ function SearchInput() {
 }
 
 // useThrottle — throttle a callback
-function useThrottle<T extends (...args: any[]) => any>(
-  callback: T,
-  limit: number
-): T {
-  const lastRan = useRef<number>(0);
-  const timeoutRef = useRef<NodeJS.Timeout>();
+function useThrottle(callback, limit) {
+  const lastRan = useRef(0);
+  const timeoutRef = useRef();
 
   return useCallback(
-    (...args: Parameters<T>) => {
+    (...args) => {
       const now = Date.now();
       if (now - lastRan.current >= limit) {
         callback(...args);
@@ -409,7 +432,7 @@ function useThrottle<T extends (...args: any[]) => any>(
       }
     },
     [callback, limit]
-  ) as T;
+  );
 }
 ```
 
@@ -432,15 +455,14 @@ Without cancellation:
 const controller = new AbortController();
 const signal = controller.signal;
 
-fetch('/api/data', { signal })
+fetch('https://jsonplaceholder.typicode.com/posts/1', { signal })
   .then(res => res.json())
+  .then(data => console.log('Success:', data))
   .catch(err => {
     if (err.name === 'AbortError') {
       console.log('Fetch was intentionally cancelled');
-      // Do NOT show error UI — this is expected
       return;
     }
-    // Handle unexpected errors
     console.error('Unexpected error:', err);
   });
 
@@ -450,7 +472,8 @@ controller.abort();
 
 #### Cancel on Component Unmount (useEffect Cleanup)
 
-```tsx
+```jsx
+// React — requires React environment
 useEffect(() => {
   const controller = new AbortController();
 
@@ -477,8 +500,9 @@ useEffect(() => {
 
 #### Cancel Superseded Requests (Search Input Race Condition)
 
-```tsx
-function useSearch(query: string) {
+```jsx
+// React — requires React environment
+function useSearch(query) {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -516,21 +540,24 @@ function useSearch(query: string) {
 
 ```javascript
 // Automatically cancels if request takes more than 5 seconds
-fetch('/api/data', {
+fetch('https://jsonplaceholder.typicode.com/posts', {
   signal: AbortSignal.timeout(5000)
-});
+}).then(res => console.log('Timeout request finished'));
 
 // Combine timeout with manual abort
 const controller = new AbortController();
 const timeoutSignal = AbortSignal.timeout(5000);
 const combinedSignal = AbortSignal.any([controller.signal, timeoutSignal]);
 
-fetch('/api/data', { signal: combinedSignal });
+fetch('https://jsonplaceholder.typicode.com/posts', { signal: combinedSignal })
+  .then(res => console.log('Combined signal request finished'))
+  .catch(err => console.error('Request failed or aborted:', err.name));
 ```
 
 #### Using AbortController with Axios
 
-```typescript
+```jsx
+// React — requires React environment
 import axios from 'axios';
 
 useEffect(() => {
@@ -567,12 +594,13 @@ Only render the DOM nodes **currently visible** in the viewport plus a small buf
 
 #### react-window Implementation
 
-```tsx
+```jsx
+// React — requires React environment
 import { FixedSizeList, VariableSizeList } from 'react-window';
 
-// For uniform row heights
-const UserList = ({ users }: { users: User[] }) => {
-  const Row = ({ index, style }: { index: number; style: React.CSSProperties }) => (
+// @param users { name, avatar }
+const UserList = ({ users }) => {
+  const Row = ({ index, style }) => (
     <div style={style} className="row">
       <Avatar src={users[index].avatar} />
       <span>{users[index].name}</span>
@@ -594,10 +622,11 @@ const UserList = ({ users }: { users: User[] }) => {
 
 #### Infinite Scroll with IntersectionObserver
 
-```tsx
-function useInfiniteScroll(callback: () => void) {
-  const observerRef = useRef<IntersectionObserver | null>(null);
-  const sentinelRef = useCallback((node: HTMLDivElement | null) => {
+```jsx
+// React — requires React environment
+function useInfiniteScroll(callback) {
+  const observerRef = useRef(null);
+  const sentinelRef = useCallback((node) => {
     if (observerRef.current) observerRef.current.disconnect();
     if (!node) return;
 
@@ -614,8 +643,8 @@ function useInfiniteScroll(callback: () => void) {
 }
 
 function PostsFeed() {
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [posts, setPosts] = useState([]);
+  const [cursor, setCursor] = useState(null);
 
   const loadMore = useCallback(async () => {
     const newPosts = await fetchPosts({ after: cursor });
@@ -645,18 +674,20 @@ function PostsFeed() {
 
 #### Optimistic UI (Instant Feedback)
 
-```tsx
+```jsx
+// React — requires React environment
 'use client';
 import { useOptimistic } from 'react';
 
-function CommentSection({ initialComments }: { initialComments: Comment[] }) {
+// @param initialComments { id, text, status }
+function CommentSection({ initialComments }) {
   const [optimisticComments, addOptimisticComment] = useOptimistic(
     initialComments,
-    (state, newComment: Comment) => [...state, newComment]
+    (state, newComment) => [...state, newComment]
   );
 
-  async function handleAddComment(formData: FormData) {
-    const text = formData.get('text') as string;
+  async function handleAddComment(formData) {
+    const text = formData.get('text');
     const tempComment = { id: crypto.randomUUID(), text, status: 'sending' };
 
     addOptimisticComment(tempComment); // Update UI immediately
@@ -685,19 +716,20 @@ function CommentSection({ initialComments }: { initialComments: Comment[] }) {
 
 #### Web Workers for Heavy Computation
 
-```tsx
-// worker.ts
+```jsx
+// React — requires React environment
+// worker.js
 self.onmessage = (e) => {
   const { data } = e;
   const result = processLargeDataset(data); // CPU-intensive task
   self.postMessage(result);
 };
 
-// Component.tsx
-const workerRef = useRef<Worker>();
+// Component.jsx
+const workerRef = useRef();
 
 useEffect(() => {
-  workerRef.current = new Worker(new URL('./worker.ts', import.meta.url));
+  workerRef.current = new Worker(new URL('./worker.js', import.meta.url));
   workerRef.current.onmessage = (e) => setResult(e.data);
   return () => workerRef.current?.terminate();
 }, []);
@@ -710,6 +742,7 @@ const processData = (data) => {
 #### requestAnimationFrame for Smooth Animations
 
 ```javascript
+// Conceptual — requires browser environment
 // ❌ Causes layout thrashing
 function animate() {
   element.style.left = (element.offsetLeft + 1) + 'px'; // Read + write!
@@ -729,6 +762,7 @@ requestAnimationFrame(animate);
 #### Layout Thrashing Prevention
 
 ```javascript
+// Conceptual — requires browser environment
 // ❌ Thrashing: alternating reads and writes force synchronous reflow
 elements.forEach(el => {
   const height = el.offsetHeight; // READ — forces reflow
@@ -759,6 +793,7 @@ heights.forEach((height, i) => {
 #### Service Worker Caching Strategies
 
 ```javascript
+// Conceptual — requires browser environment
 // sw.js — Cache First for static assets
 self.addEventListener('fetch', event => {
   if (event.request.destination === 'image') {

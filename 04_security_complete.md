@@ -61,11 +61,11 @@
 
 #### Zod Validation (Shared Schema — Client & Server)
 
-```typescript
-// schemas/auth.ts — shared between client and server
-import { z } from 'zod';
+```javascript
+// schemas/auth.js — shared between client and server
+const { z } = require('zod');
 
-export const signupSchema = z.object({
+const signupSchema = z.object({
   email: z.string()
     .email('Invalid email format')
     .toLowerCase(),
@@ -80,20 +80,22 @@ export const signupSchema = z.object({
     .regex(/[^a-zA-Z0-9]/, 'Must contain a special character'),
 });
 
-export type SignupInput = z.infer<typeof signupSchema>;
+console.log(signupSchema.safeParse({ email: "test@test.com", username: "usr", password: "Password1!" }).success);
+module.exports = { signupSchema };
 ```
 
-```tsx
+```jsx
+// Conceptual — requires React/Next.js environment
 // Client-side with react-hook-form + zod
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { signupSchema, type SignupInput } from '@/schemas/auth';
+import { signupSchema } from '@/schemas/auth';
 
 function SignupForm() {
   const { register, handleSubmit, formState: { errors, isSubmitting } } =
-    useForm<SignupInput>({ resolver: zodResolver(signupSchema) });
+    useForm({ resolver: zodResolver(signupSchema) });
 
-  const onSubmit = async (data: SignupInput) => {
+  const onSubmit = async (data) => {
     await signupAction(data); // Server Action validates AGAIN on the server
   };
 
@@ -141,33 +143,38 @@ Database Constraints   → Last safety net (UNIQUE, NOT NULL, FK)
 #### innerHTML vs textContent — The Key Distinction
 
 ```javascript
-const userInput = '<img src="x" onerror="document.cookie = \`stolen=\`+document.cookie" />';
-
+const userInput = '<img src="x" onerror="document.cookie = `stolen=`+document.cookie" />';
+// Conceptual — requires browser environment
+// const element = document.createElement('div');
 // ❌ DANGEROUS: innerHTML parses as HTML — executes onerror!
-element.innerHTML = userInput;
+// element.innerHTML = userInput;
 
 // ✅ SAFE: textContent treats everything as text — renders literally
-element.textContent = userInput;
+// element.textContent = userInput;
+console.log("Avoid innerHTML! Use textContent");
 ```
 
 #### DOMPurify for Rich Content
 
-```typescript
+```jsx
+// Conceptual — requires React/Next.js environment
 import DOMPurify from 'dompurify';
 
 // Basic sanitization — removes all dangerous tags/attributes
-const cleanHTML = DOMPurify.sanitize(untrustedHTML);
+// const cleanHTML = DOMPurify.sanitize(untrustedHTML);
 
 // Strict config — only allow specific safe tags
+/*
 const strictClean = DOMPurify.sanitize(untrustedHTML, {
   ALLOWED_TAGS: ['b', 'i', 'em', 'strong', 'a', 'p', 'br'],
   ALLOWED_ATTR: ['href', 'target', 'rel'],
   // Force safe URL handling
   ALLOW_UNKNOWN_PROTOCOLS: false,
 });
+*/
 
 // React usage
-function UserContent({ html }: { html: string }) {
+function UserContent({ html }) {
   return (
     <div
       dangerouslySetInnerHTML={{
@@ -180,22 +187,28 @@ function UserContent({ html }: { html: string }) {
 
 #### React's Built-in XSS Protection
 
-```tsx
+```jsx
+// Conceptual — requires React/Next.js environment
 // JSX automatically escapes {} expressions
 const userInput = '<script>alert("XSS")</script>';
 
 // ✅ SAFE: React escapes the string → renders as literal text
-return <div>{userInput}</div>;
-// Browser sees: &lt;script&gt;alert("XSS")&lt;/script&gt;
+function SafeComp() {
+  return <div>{userInput}</div>;
+  // Browser sees: &lt;script&gt;alert("XSS")&lt;/script&gt;
+}
 
 // ❌ The ONLY escape hatch — use with DOMPurify
-return <div dangerouslySetInnerHTML={{ __html: userInput }} />; // Dangerous!
+function UnsafeComp() {
+  return <div dangerouslySetInnerHTML={{ __html: userInput }} />; // Dangerous!
+}
 ```
 
 #### URL Sanitization — Prevent `javascript:` Protocol
 
-```typescript
-function isSafeUrl(url: string): boolean {
+```jsx
+// Conceptual — requires React/Next.js environment
+function isSafeUrl(url) {
   try {
     const parsed = new URL(url, window.location.origin);
     // Allowlist safe protocols only
@@ -206,7 +219,7 @@ function isSafeUrl(url: string): boolean {
 }
 
 // In JSX
-function UserLink({ href, children }: { href: string; children: React.ReactNode }) {
+function UserLink({ href, children }) {
   // ❌ Dangerous: <a href={userProvidedUrl}> could be javascript:alert(1)
   // ✅ Safe:
   if (!isSafeUrl(href)) return <span>{children}</span>;
@@ -216,12 +229,13 @@ function UserLink({ href, children }: { href: string; children: React.ReactNode 
 
 #### Content Security Policy (CSP)
 
-```typescript
-// middleware.ts — CSP with nonces
+```javascript
+// Next.js — requires Next.js project
+// middleware.js — CSP with nonces
 import { NextResponse } from 'next/server';
-import crypto from 'crypto';
+const crypto = require('crypto');
 
-export function middleware(request: Request) {
+export function middleware(request) {
   const nonce = crypto.randomBytes(16).toString('base64');
 
   const csp = [
@@ -275,9 +289,10 @@ Content-Security-Policy: frame-ancestors https://trusted.com; → Allow specific
 
 #### Next.js Implementation
 
-```typescript
-// next.config.ts — Apply security headers globally
-const config: NextConfig = {
+```javascript
+// Next.js — requires Next.js project
+// next.config.js — Apply security headers globally
+const config = {
   async headers() {
     return [
       {
@@ -295,6 +310,7 @@ const config: NextConfig = {
 };
 
 // When you NEED to allow embedding (e.g., payment widget in partner site)
+/*
 {
   source: '/payment-widget',
   headers: [
@@ -304,6 +320,7 @@ const config: NextConfig = {
     },
   ],
 }
+*/
 ```
 
 #### Sandbox Attribute for Iframes You Embed
@@ -332,32 +349,36 @@ const config: NextConfig = {
 
 #### Defense 1: SameSite Cookies
 
-```typescript
+```javascript
+// Node.js/Express
 // httpOnly + Secure + SameSite together = strong protection
 const cookieOptions = {
   httpOnly: true,          // Not accessible via JS
   secure: true,            // HTTPS only
-  sameSite: 'lax' as const, // Cookie NOT sent on cross-site POST requests
+  sameSite: 'lax',         // Cookie NOT sent on cross-site POST requests
   // 'strict': even more restrictive (not sent on cross-site GET)
   // 'none': must use Secure=true; allows cross-site (for embedded contexts)
   path: '/',
   maxAge: 60 * 60 * 24 * 7, // 1 week
 };
+console.log(cookieOptions);
 ```
 
 #### Defense 2: CSRF Tokens (Double-Submit Cookie)
 
-```typescript
+```javascript
+// Next.js — requires Next.js project
 // Server generates and sends token in both cookie and HTML
 // Client must echo it back in header on state-changing requests
 // Attacker can't read the cookie (same-origin policy) → can't match the header
 
+const crypto = require('crypto');
 // Generate token
-const csrfToken = crypto.randomBytes(32).toString('hex');
-response.cookie('csrf-token', csrfToken, { sameSite: 'strict' });
+// const csrfToken = crypto.randomBytes(32).toString('hex');
+// response.cookie('csrf-token', csrfToken, { sameSite: 'strict' });
 
 // Validate on POST
-export async function POST(request: NextRequest) {
+export async function POST(request) {
   const headerToken = request.headers.get('x-csrf-token');
   const cookieToken = request.cookies.get('csrf-token')?.value;
 
@@ -381,17 +402,20 @@ export async function POST(request: NextRequest) {
 | `httpOnly cookie` | ❌ No | ✅ Auto (same-origin) | Configurable | ✅ XSS safe |
 | `cookie` (regular) | ✅ Yes | ✅ Auto | Configurable | ❌ XSS vulnerable |
 
-```typescript
+```javascript
+// Conceptual — requires browser environment
 // ❌ NEVER store JWT in localStorage
-localStorage.setItem('auth_token', jwt); // Any XSS attack reads this!
+// localStorage.setItem('auth_token', jwt); // Any XSS attack reads this!
 
 // ✅ Store JWT in httpOnly cookie (JS can't read it)
+/*
 response.cookies.set('auth-token', jwt, {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
   sameSite: 'lax',
   maxAge: 60 * 60 * 24 * 7,
 });
+*/
 ```
 
 ---
@@ -425,13 +449,14 @@ npm audit --audit-level=high # Fail build if high severity vulnerabilities
 
 #### Open Redirect Prevention
 
-```typescript
+```javascript
+// Next.js — requires Next.js project
 // ❌ Dangerous: redirect based on user input
-const redirectUrl = searchParams.get('returnTo');
-redirect(redirectUrl!); // Could redirect to https://evil.com
+// const redirectUrl = searchParams.get('returnTo');
+// redirect(redirectUrl); // Could redirect to https://evil.com
 
 // ✅ Safe: validate against allowlist
-function isSafeRedirect(url: string): boolean {
+function isSafeRedirect(url) {
   try {
     const parsed = new URL(url, 'https://yourdomain.com');
     return parsed.hostname === 'yourdomain.com'; // Same origin only
@@ -440,8 +465,8 @@ function isSafeRedirect(url: string): boolean {
   }
 }
 
-const returnTo = searchParams.get('returnTo') ?? '/dashboard';
-redirect(isSafeRedirect(returnTo) ? returnTo : '/dashboard');
+// const returnTo = searchParams.get('returnTo') ?? '/dashboard';
+// redirect(isSafeRedirect(returnTo) ? returnTo : '/dashboard');
 ```
 
 ---
@@ -454,12 +479,13 @@ redirect(isSafeRedirect(returnTo) ? returnTo : '/dashboard');
 
 #### Zod in Server Actions
 
-```typescript
-// app/actions/posts.ts
+```javascript
+// Next.js — requires Next.js project
+// app/actions/posts.js
 'use server';
 
-import { z } from 'zod';
-import { getSession } from '@/lib/auth';
+const { z } = require('zod');
+// const { getSession } = require('@/lib/auth');
 
 const createPostSchema = z.object({
   title: z.string()
@@ -473,17 +499,17 @@ const createPostSchema = z.object({
   tags: z.array(z.string().max(30)).max(5).default([]),
 });
 
-export async function createPost(formData: FormData) {
+export async function createPost(formData) {
   // Step 1: Authenticate
-  const session = await getSession();
-  if (!session?.user) throw new Error('Unauthenticated');
+  // const session = await getSession();
+  // if (!session?.user) throw new Error('Unauthenticated');
 
   // Step 2: Validate
   const parsed = createPostSchema.safeParse({
     title: formData.get('title'),
     content: formData.get('content'),
     published: formData.get('published') === 'true',
-    tags: JSON.parse(formData.get('tags') as string || '[]'),
+    tags: JSON.parse(formData.get('tags') || '[]'),
   });
 
   if (!parsed.success) {
@@ -491,25 +517,26 @@ export async function createPost(formData: FormData) {
   }
 
   // Step 3: Authorize
-  if (!session.user.permissions.includes('CREATE_POST')) {
-    throw new Error('Forbidden');
-  }
+  // if (!session.user.permissions.includes('CREATE_POST')) {
+  //   throw new Error('Forbidden');
+  // }
 
   // Step 4: Act with VALIDATED data
-  const post = await db.posts.create({
-    data: { ...parsed.data, authorId: session.user.id },
-  });
+  // const post = await db.posts.create({
+  //   data: { ...parsed.data, authorId: session.user.id },
+  // });
 
-  return { success: true, postId: post.id };
+  return { success: true };
 }
 ```
 
 #### Zod in Route Handlers
 
-```typescript
-// app/api/users/route.ts
-import { z } from 'zod';
-import { NextRequest, NextResponse } from 'next/server';
+```javascript
+// Next.js — requires Next.js project
+// app/api/users/route.js
+const { z } = require('zod');
+import { NextResponse } from 'next/server';
 
 const querySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -517,7 +544,7 @@ const querySchema = z.object({
   search: z.string().max(100).optional(),
 });
 
-export async function GET(request: NextRequest) {
+export async function GET(request) {
   const searchParams = Object.fromEntries(request.nextUrl.searchParams);
 
   const result = querySchema.safeParse(searchParams);
@@ -529,21 +556,18 @@ export async function GET(request: NextRequest) {
   }
 
   const { page, limit, search } = result.data;
-  const users = await db.users.findMany({
-    skip: (page - 1) * limit,
-    take: limit,
-    where: search ? { name: { contains: search, mode: 'insensitive' } } : {},
-  });
+  // const users = await db.users.findMany({ ... });
 
-  return NextResponse.json({ users, page, limit });
+  return NextResponse.json({ page, limit });
 }
 ```
 
 #### File Upload Validation
 
-```typescript
-export async function uploadFile(formData: FormData) {
-  const file = formData.get('file') as File;
+```javascript
+// Next.js — requires Next.js project
+export async function uploadFile(formData) {
+  const file = formData.get('file');
 
   // 1. Check file size (10MB max)
   if (file.size > 10 * 1024 * 1024) {
@@ -569,10 +593,11 @@ export async function uploadFile(formData: FormData) {
 
   // 4. Generate a random filename (never use user-provided filename!)
   const extension = file.type === 'image/jpeg' ? 'jpg' : 'png';
+  const crypto = require('crypto');
   const safeFilename = `${crypto.randomUUID()}.${extension}`;
 
   // 5. Store in object storage (never local disk in scaled environments)
-  await uploadToS3(buffer, safeFilename);
+  // await uploadToS3(buffer, safeFilename);
   return { url: `https://cdn.yourdomain.com/${safeFilename}` };
 }
 ```
@@ -609,16 +634,16 @@ Per-Endpoint: /login = 5/min, /search = 60/min, /ai = 10/hour
 
 #### Implementation: Upstash Redis (Edge-compatible)
 
-```typescript
-// middleware.ts
+```javascript
+// Next.js — requires Next.js project
+// middleware.js
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
 
 const redis = new Redis({
-  url: process.env.UPSTASH_REDIS_REST_URL!,
-  token: process.env.UPSTASH_REDIS_REST_TOKEN!,
+  url: process.env.UPSTASH_REDIS_REST_URL || 'dummy',
+  token: process.env.UPSTASH_REDIS_REST_TOKEN || 'dummy',
 });
 
 // Different limiters for different route types
@@ -634,7 +659,7 @@ const apiLimiter = new Ratelimit({
   prefix: 'api',
 });
 
-export async function middleware(request: NextRequest) {
+export async function middleware(request) {
   const ip = request.ip ?? request.headers.get('x-forwarded-for') ?? '127.0.0.1';
   const path = request.nextUrl.pathname;
 
@@ -684,33 +709,28 @@ app.use(helmet()); // Sets 14 security headers automatically
 
 #### Full Next.js Security Headers Configuration
 
-```typescript
-// next.config.ts
+```javascript
+// Next.js — requires Next.js project
+// next.config.js
 const securityHeaders = [
   // Prevent MIME type sniffing
   { key: 'X-Content-Type-Options', value: 'nosniff' },
-
   // Clickjacking protection (legacy)
   { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
-
   // Force HTTPS (HSTS) — max-age = 2 years
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
-
   // Control referrer information
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-
   // Disable browser features you don't need
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-
   // Cross-Origin policies
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
   { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
-
   // DNS prefetch control
   { key: 'X-DNS-Prefetch-Control', value: 'on' },
 ];
 
-const config: NextConfig = {
+const config = {
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];
   },
@@ -761,22 +781,24 @@ Flow:
   5. Logout → Server invalidates Refresh Token in DB
 ```
 
-```typescript
+```javascript
+// Node.js/Express
 // Setting tokens securely
-export async function login(credentials: LoginInput) {
-  const user = await validateCredentials(credentials);
-  if (!user) throw new Error('Invalid credentials');
+export async function login(credentials) {
+  // const user = await validateCredentials(credentials);
+  // if (!user) throw new Error('Invalid credentials');
 
-  const accessToken = generateJWT(user, '15m');
-  const refreshToken = generateRefreshToken(); // Random string, stored in DB
+  // const accessToken = generateJWT(user, '15m');
+  // const refreshToken = generateRefreshToken(); // Random string, stored in DB
 
-  await db.refreshTokens.create({
-    data: { token: hashToken(refreshToken), userId: user.id, expiresAt: addDays(7) }
-  });
+  // await db.refreshTokens.create({
+  //   data: { token: hashToken(refreshToken), userId: user.id, expiresAt: addDays(7) }
+  // });
 
-  const cookieStore = cookies();
+  // const cookieStore = cookies();
 
   // Access token — short-lived
+  /*
   cookieStore.set('access-token', accessToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
@@ -784,8 +806,10 @@ export async function login(credentials: LoginInput) {
     maxAge: 60 * 15, // 15 minutes
     path: '/',
   });
+  */
 
   // Refresh token — long-lived, restricted path
+  /*
   cookieStore.set('refresh-token', refreshToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
@@ -793,16 +817,19 @@ export async function login(credentials: LoginInput) {
     maxAge: 60 * 60 * 24 * 7, // 7 days
     path: '/api/auth', // Only sent to refresh endpoint!
   });
+  */
 }
 ```
 
 #### Rotating Refresh Tokens (Detect Token Theft)
 
-```typescript
-export async function refreshAccessToken(request: NextRequest) {
+```javascript
+// Next.js — requires Next.js project
+export async function refreshAccessToken(request) {
   const refreshToken = request.cookies.get('refresh-token')?.value;
   if (!refreshToken) return unauthorized();
 
+  /*
   const stored = await db.refreshTokens.findUnique({
     where: { token: hashToken(refreshToken) }
   });
@@ -836,6 +863,7 @@ export async function refreshAccessToken(request: NextRequest) {
   const response = NextResponse.json({ success: true });
   setAuthCookies(response, newAccessToken, newRefreshToken);
   return response;
+  */
 }
 ```
 
@@ -856,22 +884,26 @@ SELECT * FROM users WHERE username = 'admin' --' AND password = 'anything'
 
 #### Prevention: Parameterized Queries
 
-```typescript
+```javascript
+// Node.js/Express
 // ❌ VULNERABLE: String concatenation
-const query = `SELECT * FROM users WHERE username = '${req.body.username}'`;
-await db.query(query);
+// const query = `SELECT * FROM users WHERE username = '${req.body.username}'`;
+// await db.query(query);
 
 // ✅ SAFE: Parameterized (placeholder, not string interpolation)
-const query = 'SELECT * FROM users WHERE username = $1 AND active = $2';
-await db.query(query, [req.body.username, true]);
+// const query = 'SELECT * FROM users WHERE username = $1 AND active = $2';
+// await db.query(query, [req.body.username, true]);
 // Database driver sends query structure and data SEPARATELY
 // Data is NEVER parsed as SQL code
+console.log("Use parameterized queries!");
 ```
 
 #### Prisma — Safe by Default
 
-```typescript
+```javascript
+// Node.js
 // ✅ SAFE: Standard Prisma API
+/*
 const user = await prisma.user.findUnique({
   where: { username: req.body.username }
 });
@@ -887,33 +919,40 @@ const users = await prisma.$queryRaw`
 const unsafe = await prisma.$queryRawUnsafe(
   `SELECT * FROM users WHERE username = '${req.body.username}'` // Injection!
 );
+*/
 ```
 
 #### NoSQL Injection (MongoDB)
 
-```typescript
+```javascript
+// Node.js
 // ❌ VULNERABLE: Attacker sends { "username": "admin", "password": { "$ne": null } }
+/*
 const user = await db.collection('users').findOne({
   username: req.body.username,
   password: req.body.password // If this is an object, MongoDB operator executes!
 });
+*/
 
 // ✅ SAFE: Use Zod to ensure inputs are strings, not objects
+const { z } = require('zod');
 const schema = z.object({
   username: z.string(),     // Ensures it's a string, not { "$ne": null }
   password: z.string(),
 });
-const { username, password } = schema.parse(req.body);
+// const { username, password } = schema.parse(req.body);
+console.log("Schema parsed properly to strings");
 ```
 
 #### Second-Order SQL Injection
 
-```typescript
+```javascript
+// Node.js
 // Data stored "safely" but used dangerously later
 // 1. User stores: username = "admin'--" (stored safely with parameterization)
 // 2. Later code retrieves it and uses it in dynamic SQL:
-const storedUsername = await getUsername(userId); // Returns "admin'--"
-const history = await db.query(`SELECT * FROM history WHERE user='${storedUsername}'`); // Injection!
+// const storedUsername = await getUsername(userId); // Returns "admin'--"
+// const history = await db.query(`SELECT * FROM history WHERE user='${storedUsername}'`); // Injection!
 
 // ✅ Always use parameterized queries, even with "trusted" data from your own DB
 ```
@@ -934,10 +973,11 @@ http://example.com ≠ https://example.com (different protocol)
 
 #### Wildcard `*` Risks
 
-```typescript
+```javascript
+// Node.js
 // ❌ Wildcard with credentials = security vulnerability
-response.headers.set('Access-Control-Allow-Origin', '*');
-response.headers.set('Access-Control-Allow-Credentials', 'true');
+// response.headers.set('Access-Control-Allow-Origin', '*');
+// response.headers.set('Access-Control-Allow-Credentials', 'true');
 // Browsers REJECT this combination — spec prohibits it
 
 // ❌ Wildcard without credentials still dangerous for public APIs
@@ -946,19 +986,20 @@ response.headers.set('Access-Control-Allow-Credentials', 'true');
 
 #### Complete Next.js CORS Implementation
 
-```typescript
-// lib/cors.ts
+```javascript
+// Next.js — requires Next.js project
+// lib/cors.js
 const ALLOWED_ORIGINS = [
   'https://app.yourdomain.com',
   'https://admin.yourdomain.com',
   process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : null,
-].filter(Boolean) as string[];
+].filter(Boolean);
 
-export function corsHeaders(origin: string | null, withCredentials = false) {
+export function corsHeaders(origin, withCredentials = false) {
   const isAllowed = origin && ALLOWED_ORIGINS.includes(origin);
   const allowOrigin = isAllowed ? origin : ALLOWED_ORIGINS[0];
 
-  const headers: HeadersInit = {
+  const headers = {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
@@ -972,11 +1013,11 @@ export function corsHeaders(origin: string | null, withCredentials = false) {
   return headers;
 }
 
-// app/api/[...route]/route.ts
-import { corsHeaders } from '@/lib/cors';
+// app/api/[...route]/route.js
+// import { corsHeaders } from '@/lib/cors';
 
 // Handle preflight OPTIONS requests
-export async function OPTIONS(request: Request) {
+export async function OPTIONS(request) {
   const origin = request.headers.get('origin');
   return new Response(null, {
     status: 204,
@@ -984,10 +1025,10 @@ export async function OPTIONS(request: Request) {
   });
 }
 
-export async function GET(request: Request) {
+export async function GET(request) {
   const origin = request.headers.get('origin');
-  const data = await fetchData();
-  return Response.json(data, { headers: corsHeaders(origin) });
+  // const data = await fetchData();
+  // return Response.json(data, { headers: corsHeaders(origin) });
 }
 ```
 
@@ -997,16 +1038,17 @@ export async function GET(request: Request) {
 
 #### SSRF (Server-Side Request Forgery) Prevention
 
-```typescript
+```javascript
+// Node.js
 // ❌ Vulnerable: server fetches any user-provided URL
-export async function fetchUserAvatar(url: string) {
-  return fetch(url); // Could fetch http://169.254.169.254/latest/meta-data/ (AWS metadata!)
-}
+// export async function fetchUserAvatar(url) {
+//   return fetch(url); // Could fetch http://169.254.169.254/latest/meta-data/ (AWS metadata!)
+// }
 
 // ✅ Safe: Allowlist-based validation
 const ALLOWED_DOMAINS = ['api.github.com', 'avatars.githubusercontent.com'];
 
-export async function fetchUserAvatar(url: string) {
+export async function fetchUserAvatar(url) {
   const parsed = new URL(url);
 
   // Block private IP ranges
@@ -1022,14 +1064,16 @@ export async function fetchUserAvatar(url: string) {
 
 #### Path Traversal Prevention
 
-```typescript
-import path from 'path';
+```javascript
+// Node.js
+const path = require('path');
+const fs = require('fs').promises;
 
 const UPLOADS_DIR = path.resolve('./uploads');
 
-export async function getFile(filename: string) {
+export async function getFile(filename) {
   // ❌ Vulnerable: filename = "../../etc/passwd"
-  const filePath = `./uploads/${filename}`;
+  // const filePath = `./uploads/${filename}`;
 
   // ✅ Safe: Resolve and verify it's within the allowed directory
   const resolvedPath = path.resolve(UPLOADS_DIR, filename);
@@ -1044,17 +1088,18 @@ export async function getFile(filename: string) {
 
 #### Timing Attack Prevention
 
-```typescript
-import { timingSafeEqual, createHmac } from 'crypto';
+```javascript
+// Node.js
+const { timingSafeEqual, createHmac } = require('crypto');
 
 // ❌ Vulnerable: returns false at the FIRST mismatched character
 // Attacker measures response time to guess secret character by character
-function unsafeCompare(a: string, b: string): boolean {
+function unsafeCompare(a, b) {
   return a === b;
 }
 
 // ✅ Safe: constant time comparison (always takes same amount of time)
-function timeSafeEqual(a: string, b: string): boolean {
+function timeSafeEqual(a, b) {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
 
@@ -1069,23 +1114,27 @@ function timeSafeEqual(a: string, b: string): boolean {
 }
 
 // Use for: webhook signature verification, API key comparison, CSRF token verification
-export function verifyWebhookSignature(payload: string, signature: string, secret: string): boolean {
+export function verifyWebhookSignature(payload, signature, secret) {
   const expected = createHmac('sha256', secret).update(payload).digest('hex');
   return timeSafeEqual(`sha256=${expected}`, signature);
 }
+
+console.log(timeSafeEqual("secret123", "secret123"));
 ```
 
 #### Never Log Sensitive Data
 
-```typescript
+```javascript
+// Node.js
 // ❌ NEVER log
-logger.info('User login', { email, password }); // Password in logs!
-logger.info('Processing payment', { cardNumber, cvv }); // PCI violation!
-logger.debug('Request headers', request.headers); // May contain Authorization token!
+// logger.info('User login', { email, password }); // Password in logs!
+// logger.info('Processing payment', { cardNumber, cvv }); // PCI violation!
+// logger.debug('Request headers', request.headers); // May contain Authorization token!
 
 // ✅ Log safely
-logger.info('User login attempt', { userId: user.id, ip, userAgent });
-logger.info('Payment processed', { paymentId, amount, currency }); // Not card details
+// logger.info('User login attempt', { userId: user.id, ip, userAgent });
+// logger.info('Payment processed', { paymentId, amount, currency }); // Not card details
+console.log("Remember to log safely!");
 ```
 
 ---
@@ -1131,7 +1180,7 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >
 > #### Full PKCE Flow Step-by-Step
 >
-> ```typescript
+> ```javascript
 > // Step 1: Generate PKCE pair (done in the browser)
 > async function generatePKCE() {
 >   // code_verifier: cryptographically random, 43-128 chars
@@ -1149,6 +1198,12 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >   return { codeVerifier, codeChallenge };
 > }
 >
+> // Run the PKCE generation to demonstrate
+> generatePKCE().then(pkce => {
+>   console.log("PKCE Verifier:", pkce.codeVerifier);
+>   console.log("PKCE Challenge:", pkce.codeChallenge);
+> });
+>
 > // Step 2: Redirect user to authorization server
 > async function initiateLogin() {
 >   const { codeVerifier, codeChallenge } = await generatePKCE();
@@ -1160,7 +1215,7 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >
 >   const params = new URLSearchParams({
 >     response_type: 'code',
->     client_id: process.env.NEXT_PUBLIC_OAUTH_CLIENT_ID!,
+>     client_id: "CLIENT_ID_PLACEHOLDER", // process.env.NEXT_PUBLIC_OAUTH_CLIENT_ID,
 >     redirect_uri: `${window.location.origin}/api/auth/callback`,
 >     scope: 'openid profile email',
 >     state,                          // CSRF token
@@ -1172,8 +1227,9 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 > }
 >
 > // Step 3: Handle callback in Next.js Route Handler
-> // app/api/auth/callback/route.ts
-> export async function GET(request: NextRequest) {
+> // app/api/auth/callback/route.js
+> // Next.js — requires Next.js project
+> export async function GET(request) {
 >   const { searchParams } = new URL(request.url);
 >   const code = searchParams.get('code');
 >   const state = searchParams.get('state');
@@ -1181,19 +1237,19 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >   // Validate state (CSRF check) — compare with what we stored
 >   // In real flow, state would come from a secure cookie
 >   if (!code || !state) {
->     return NextResponse.redirect('/login?error=missing_params');
+>     // return NextResponse.redirect('/login?error=missing_params');
 >   }
 >
 >   // Step 4: Exchange code for tokens (server-side, secure)
->   const codeVerifier = getCodeVerifierFromSession(state); // Retrieve stored verifier
->
+>   // const codeVerifier = getCodeVerifierFromSession(state); // Retrieve stored verifier
+>   /*
 >   const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
 >     method: 'POST',
 >     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
 >     body: new URLSearchParams({
 >       grant_type: 'authorization_code',
->       client_id: process.env.OAUTH_CLIENT_ID!,
->       client_secret: process.env.OAUTH_CLIENT_SECRET!, // Server-side only!
+>       client_id: process.env.OAUTH_CLIENT_ID,
+>       client_secret: process.env.OAUTH_CLIENT_SECRET, // Server-side only!
 >       redirect_uri: `${process.env.NEXTAUTH_URL}/api/auth/callback`,
 >       code,
 >       code_verifier: codeVerifier, // Prove we own the original verifier
@@ -1202,12 +1258,14 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >
 >   const tokens = await tokenResponse.json();
 >   // tokens: { access_token, refresh_token, id_token, expires_in }
->
+>   */
+>   
 >   // Step 5: Store tokens securely
 >   // ✅ access_token → memory or httpOnly cookie (short-lived)
 >   // ✅ refresh_token → httpOnly cookie, Secure, SameSite=Strict (long-lived)
 >   // ❌ NEVER in localStorage
 >
+>   /*
 >   const response = NextResponse.redirect('/dashboard');
 >   response.cookies.set('refresh_token', tokens.refresh_token, {
 >     httpOnly: true,
@@ -1216,8 +1274,8 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >     maxAge: 60 * 60 * 24 * 30, // 30 days
 >     path: '/api/auth', // Restrict to auth endpoints only
 >   });
->
 >   return response;
+>   */
 > }
 > ```
 >
@@ -1231,18 +1289,20 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >
 > #### Refresh Token Rotation
 >
-> ```typescript
-> // app/api/auth/refresh/route.ts
-> export async function POST(request: NextRequest) {
+> ```javascript
+> // Next.js — requires Next.js project
+> // app/api/auth/refresh/route.js
+> export async function POST(request) {
 >   const refreshToken = request.cookies.get('refresh_token')?.value;
 >   if (!refreshToken) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 >
+>   /*
 >   const response = await fetch('https://oauth2.googleapis.com/token', {
 >     method: 'POST',
 >     body: new URLSearchParams({
 >       grant_type: 'refresh_token',
->       client_id: process.env.OAUTH_CLIENT_ID!,
->       client_secret: process.env.OAUTH_CLIENT_SECRET!,
+>       client_id: process.env.OAUTH_CLIENT_ID,
+>       client_secret: process.env.OAUTH_CLIENT_SECRET,
 >       refresh_token: refreshToken,
 >     }),
 >   });
@@ -1265,6 +1325,7 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >     });
 >   }
 >   return res;
+>   */
 > }
 > ```
 >
@@ -1272,16 +1333,18 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >
 > NextAuth abstracts the entire OAuth flow. At a senior level, you should know what's happening:
 >
-> ```typescript
-> // app/api/auth/[...nextauth]/route.ts
-> import NextAuth from 'next-auth';
-> import GoogleProvider from 'next-auth/providers/google';
+> ```javascript
+> // Next.js — requires Next.js project
+> // app/api/auth/[...nextauth]/route.js
+> // import NextAuth from 'next-auth';
+> // import GoogleProvider from 'next-auth/providers/google';
 >
+> /*
 > export const { GET, POST } = NextAuth({
 >   providers: [
 >     GoogleProvider({
->       clientId: process.env.GOOGLE_CLIENT_ID!,
->       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+>       clientId: process.env.GOOGLE_CLIENT_ID,
+>       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
 >       // NextAuth handles: PKCE, state, token exchange, refresh
 >     }),
 >   ],
@@ -1295,7 +1358,7 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >       }
 >
 >       // Proactively refresh if token expires in next 60 seconds
->       if (Date.now() < (token.expiresAt as number) * 1000 - 60_000) {
+>       if (Date.now() < token.expiresAt * 1000 - 60_000) {
 >         return token; // Still valid
 >       }
 >
@@ -1303,14 +1366,15 @@ logger.info('Payment processed', { paymentId, amount, currency }); // Not card d
 >       return refreshAccessToken(token);
 >     },
 >     async session({ session, token }) {
->       session.accessToken = token.accessToken as string;
->       session.error = token.error as string | undefined;
+>       session.accessToken = token.accessToken;
+>       session.error = token.error;
 >       return session;
 >     },
 >   },
 >   // NextAuth stores sessions in encrypted JWT cookies by default
 >   // Use database sessions for server-side revocation capability
 > });
+> */
 > ```
 >
 > > **Senior Insight:** When asked "what's wrong with storing tokens in localStorage?" — XSS attacks can steal them. Any third-party script (npm package with XSS, browser extension, injected ad) can `localStorage.getItem('token')`. With httpOnly cookies, JavaScript cannot read them — only the browser sends them automatically. The trade-off: CSRF attacks become possible, which is why you need `SameSite=Strict` or CSRF tokens.

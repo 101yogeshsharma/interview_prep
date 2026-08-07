@@ -99,6 +99,7 @@ Pages Router                  App Router
 RSCs are React components that run **exclusively on the server**. They produce UI (HTML) that is streamed to the client but ship **zero JavaScript** to the browser.
 
 ```jsx
+// Next.js App Router — requires Next.js project
 // This runs on the server. No JS is sent to the browser for this component.
 // app/users/page.tsx
 async function UsersPage() {
@@ -137,6 +138,7 @@ Server renders → RSC Payload → Client receives → React reconciles → Sele
 ### Server/Client Boundary Rules
 
 ```jsx
+// React/JSX — requires React environment
 // ✅ Valid: Server Component can import Client Component
 // app/page.tsx (Server)
 import InteractiveButton from './InteractiveButton'; // 'use client'
@@ -188,7 +190,8 @@ Build Time ←——————————————————————
 - Cached by CDN indefinitely
 - Best for: Blogs, marketing pages, documentation
 
-```tsx
+```jsx
+// Next.js App Router — requires Next.js project
 // App Router: no async data = static by default
 export default function AboutPage() {
   return <h1>About Us</h1>; // Statically generated
@@ -207,7 +210,8 @@ export async function generateStaticParams() {
 - Never cached (or very short TTL)
 - Best for: Authenticated dashboards, real-time data, personalized content
 
-```tsx
+```jsx
+// Next.js App Router — requires Next.js project
 // App Router: using dynamic APIs forces SSR
 import { cookies, headers } from 'next/headers';
 
@@ -226,7 +230,8 @@ export const dynamic = 'force-dynamic';
 - Static page that **regenerates in the background** after a set interval
 - Best for: Product pages, news articles, anything needing freshness but not per-request
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // App Router
 async function ProductPage({ params }) {
   const product = await fetch(`/api/products/${params.id}`, {
@@ -238,11 +243,12 @@ async function ProductPage({ params }) {
 
 ### 4. On-Demand ISR (Revalidation)
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // app/api/revalidate/route.ts
 import { revalidatePath, revalidateTag } from 'next/cache';
 
-export async function POST(request: Request) {
+export async function POST(request) {
   const { secret, path } = await request.json();
   if (secret !== process.env.REVALIDATION_SECRET) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
@@ -271,9 +277,10 @@ Is the page fully personalized per user?
 
 ### App Router: Fetch Directly in Server Components
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // The recommended pattern — co-locate data with the component
-async function ProductDetails({ id }: { id: string }) {
+async function ProductDetails({ id }) {
   // fetch() in Next.js is extended with caching options
   const product = await fetch(`https://api.example.com/products/${id}`, {
     next: {
@@ -290,7 +297,8 @@ async function ProductDetails({ id }: { id: string }) {
 
 Next.js automatically **deduplicates** identical `fetch()` calls in the same render pass:
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // These two components can both call the same endpoint independently
 // Next.js will only make ONE network request
 async function Header() {
@@ -308,7 +316,8 @@ async function Sidebar() {
 
 ### Parallel vs. Sequential Data Fetching
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // ❌ Sequential (waterfall) — slow
 async function Page() {
   const user = await getUser();         // wait...
@@ -347,11 +356,12 @@ Use SWR or TanStack Query for client fetching when:
 - Behind authentication where SSR adds latency
 - User-specific data that changes based on client interactions
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 'use client';
 import useSWR from 'swr';
 
-function LivePrice({ ticker }: { ticker: string }) {
+function LivePrice({ ticker }) {
   const { data, isLoading } = useSWR(`/api/price/${ticker}`, fetcher, {
     refreshInterval: 5000 // Poll every 5 seconds
   });
@@ -387,7 +397,8 @@ Request → [Router Cache] → [Full Route Cache] → [Data Cache] → [Request 
 - **Storage:** Server filesystem or Vercel's data cache
 - **You control:**
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 fetch(url, { cache: 'no-store' });           // Skip cache entirely
 fetch(url, { next: { revalidate: 60 } });    // Revalidate after 60s
 fetch(url, { next: { tags: ['products'] } }); // Tag for on-demand revalidation
@@ -400,11 +411,12 @@ fetch(url, { next: { tags: ['products'] } }); // Tag for on-demand revalidation
 - **Duration:** Until a new deployment or on-demand revalidation
 - **You control:**
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // Route Segment Config Options
-export const dynamic = 'auto' | 'force-dynamic' | 'error' | 'force-static';
-export const revalidate = 0 | 60 | false; // false = indefinite
-export const fetchCache = 'auto' | 'force-no-store' | 'only-no-store';
+export const dynamic = 'auto'; // Or 'force-dynamic', 'error', 'force-static'
+export const revalidate = 0; // false = indefinite, or number in seconds
+export const fetchCache = 'auto'; // Or 'force-no-store', 'only-no-store'
 ```
 
 ### Layer 4: Router Cache
@@ -416,7 +428,8 @@ export const fetchCache = 'auto' | 'force-no-store' | 'only-no-store';
   - Dynamic routes: 30 seconds
 - **You control:**
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 import { useRouter } from 'next/navigation';
 const router = useRouter();
 router.refresh(); // Bust the Router Cache for the current route
@@ -434,7 +447,8 @@ router.refresh(); // Bust the Router Cache for the current route
 
 ### `use cache` Directive (Next.js 15+)
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // New granular caching primitive
 async function getProducts() {
   'use cache';
@@ -506,16 +520,13 @@ app/
   layout.tsx         → Receives @sidebar and @main as slot props
 ```
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // layout.tsx — receives named slots
 export default function Layout({
   children,
   sidebar,
   main
-}: {
-  children: React.ReactNode;
-  sidebar: React.ReactNode;
-  main: React.ReactNode;
 }) {
   return (
     <div className="grid-layout">
@@ -554,7 +565,8 @@ Server Actions are async functions that run on the server but are callable from 
 
 ### Basic Usage
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // app/actions.ts
 'use server';
 
@@ -567,7 +579,7 @@ const CreatePostSchema = z.object({
   content: z.string().min(10),
 });
 
-export async function createPost(formData: FormData) {
+export async function createPost(formData) {
   // 1. Authenticate
   const session = await getSession();
   if (!session) throw new Error('Unauthorized');
@@ -595,7 +607,8 @@ export async function createPost(formData: FormData) {
 
 ### Using with React 19 `useActionState`
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 'use client';
 import { useActionState } from 'react';
 import { createPost } from './actions';
@@ -630,10 +643,11 @@ export function CreatePostForm() {
 
 ### Security in Server Actions
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 'use server';
 
-export async function deletePost(postId: string) {
+export async function deletePost(postId) {
   // ❌ WRONG: Trust the input blindly
   await db.posts.delete({ where: { id: postId } });
 
@@ -671,7 +685,8 @@ Client → Request → Server streams shell immediately →
 
 ### Implementation Pattern
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // app/dashboard/page.tsx
 import { Suspense } from 'react';
 
@@ -707,7 +722,8 @@ export default function DashboardPage() {
 
 ### `loading.tsx` Convention
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // app/dashboard/loading.tsx
 // Automatically wraps /dashboard in <Suspense fallback={<Loading />}>
 export default function DashboardLoading() {
@@ -743,11 +759,9 @@ Final page appears progressively
 
 ### Enabling PPR
 
-```tsx
+```javascript
 // next.config.ts
-import type { NextConfig } from 'next';
-
-const config: NextConfig = {
+const config = {
   experimental: {
     ppr: 'incremental', // or true for all routes
   },
@@ -762,7 +776,8 @@ export const experimental_ppr = true;
 
 ### Example: E-commerce Product Page
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // The static shell renders at build time
 export default function ProductPage({ params }) {
   return (
@@ -809,12 +824,12 @@ Middleware runs **at the Edge** before every matching request — before authent
 
 ### Matcher Configuration
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // middleware.ts
 import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
 
-export function middleware(request: NextRequest) {
+export function middleware(request) {
   const token = request.cookies.get('auth-token')?.value;
 
   if (!token) {
@@ -866,7 +881,8 @@ Data Access Layer (row-level security in DB — last line of defense)
 
 ### `next/image` Best Practices
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import Image from 'next/image';
 
 // ✅ Best practice for LCP hero image
@@ -892,7 +908,8 @@ import Image from 'next/image';
 
 ### `next/font` (Zero Layout Shift Fonts)
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // app/layout.tsx
 import { Inter, Playfair_Display } from 'next/font/google';
 
@@ -921,7 +938,8 @@ export default function RootLayout({ children }) {
 
 ### `next/dynamic` (Code Splitting)
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import dynamic from 'next/dynamic';
 
 // Lazy load a heavy component
@@ -939,7 +957,8 @@ const Modal = dynamic(
 
 ### `next/script` (Script Optimization)
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 import Script from 'next/script';
 
 // Options: beforeInteractive | afterInteractive | lazyOnload | worker
@@ -961,7 +980,7 @@ import Script from 'next/script';
 ```bash
 # Analyze your bundle
 npm install @next/bundle-analyzer
-# In next.config.ts:
+# In next.config.js:
 const withBundleAnalyzer = require('@next/bundle-analyzer')({
   enabled: process.env.ANALYZE === 'true',
 });
@@ -1004,7 +1023,8 @@ Layer 4: Database       → Row-level security (RLS)
 
 ### Secure Cookie Pattern
 
-```tsx
+```javascript
+// Conceptual — requires React/Next.js environment
 // Always set these flags
 const sessionOptions = {
   httpOnly: true,    // Not accessible via document.cookie (XSS protection)
@@ -1017,9 +1037,10 @@ const sessionOptions = {
 
 ### Role-Based Access Control (RBAC)
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // utils/auth.ts
-export async function requirePermission(permission: string) {
+export async function requirePermission(permission) {
   const session = await getSession();
   if (!session) redirect('/login');
 
@@ -1054,7 +1075,8 @@ NEXT_PUBLIC_API_URL=https://...   # Exposed to browser (safe to be public)
 
 ### Input Validation & Sanitization
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 'use server';
 import { z } from 'zod';
 import DOMPurify from 'dompurify'; // For HTML content
@@ -1064,7 +1086,7 @@ const schema = z.object({
   message: z.string().min(1).max(1000),
 });
 
-export async function contactForm(formData: FormData) {
+export async function contactForm(formData) {
   const result = schema.safeParse(Object.fromEntries(formData));
   if (!result.success) {
     return { error: result.error.flatten() };
@@ -1076,7 +1098,8 @@ export async function contactForm(formData: FormData) {
 
 ### Content Security Policy (CSP)
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // middleware.ts
 const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
 
@@ -1096,16 +1119,17 @@ response.headers.set('X-Content-Type-Options', 'nosniff');
 
 ### SSRF Prevention
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // ❌ Dangerous: User-controlled URL
-export async function fetchUrl(url: string) {
+export async function fetchUrl(url) {
   return fetch(url); // Could fetch internal services!
 }
 
 // ✅ Safe: Allowlist approach
 const ALLOWED_DOMAINS = ['api.example.com', 'cdn.example.com'];
 
-export async function fetchUrl(url: string) {
+export async function fetchUrl(url) {
   const parsed = new URL(url);
   if (!ALLOWED_DOMAINS.includes(parsed.hostname)) {
     throw new Error('Domain not allowed');
@@ -1120,11 +1144,12 @@ export async function fetchUrl(url: string) {
 
 ### Route Handler Syntax
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // app/api/posts/route.ts
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 
-export async function GET(request: NextRequest) {
+export async function GET(request) {
   const searchParams = request.nextUrl.searchParams;
   const page = Number(searchParams.get('page') ?? 1);
 
@@ -1136,7 +1161,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ posts, page });
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(request) {
   // Always auth-check in Route Handlers
   const session = await getSession(request);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -1150,11 +1175,12 @@ export async function POST(request: NextRequest) {
 
 ### Dynamic Route Handlers
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // app/api/posts/[id]/route.ts
 export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> } // Note: params is now a Promise in Next.js 15
+  request,
+  { params } // Note: params is now a Promise in Next.js 15
 ) {
   const { id } = await params;
   const post = await db.posts.findUnique({ where: { id } });
@@ -1165,7 +1191,8 @@ export async function GET(
 
 ### Route Handler Caching (Next.js 15 Behavior)
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // GET route handlers are NOT cached by default in Next.js 15
 // To opt into caching:
 export const dynamic = 'force-static'; // Static / cached response
@@ -1176,7 +1203,8 @@ export const revalidate = 60; // Revalidate every 60 seconds
 
 ### Edge Runtime for Route Handlers
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // Deploy this handler to edge infrastructure (lower latency globally)
 export const runtime = 'edge';
 
@@ -1242,7 +1270,8 @@ E2E Tests (Playwright)
 
 ### Unit Testing Server Components
 
-```tsx
+```jsx
+// Conceptual — requires React/Next.js environment
 // Testing Server Components requires mocking Next.js internals
 import { render, screen } from '@testing-library/react';
 import ProductPage from '../app/products/[id]/page';
@@ -1270,7 +1299,8 @@ it('renders product details', async () => {
 
 ### E2E Testing with Playwright
 
-```tsx
+```javascript
+// Conceptual — requires React/Next.js environment
 // e2e/checkout.spec.ts
 import { test, expect } from '@playwright/test';
 
@@ -1290,7 +1320,8 @@ test('complete checkout flow', async ({ page }) => {
 
 ### Testing Server Actions
 
-```tsx
+```javascript
+// Conceptual — requires React/Next.js environment
 // Testing Server Actions directly (unit test)
 import { createPost } from '../app/actions';
 import { getSession } from '../lib/auth';
@@ -1299,7 +1330,7 @@ jest.mock('../lib/auth');
 jest.mock('../lib/db');
 
 it('throws when unauthenticated', async () => {
-  (getSession as jest.Mock).mockResolvedValue(null);
+  getSession.mockResolvedValue(null);
   const formData = new FormData();
   await expect(createPost(formData)).rejects.toThrow('Unauthorized');
 });
@@ -1337,11 +1368,12 @@ my-app/
 
 ### Data Access Layer Pattern
 
-```tsx
+```javascript
+// Next.js App Router — requires Next.js project
 // lib/db/posts.ts — Isolate all DB queries
 // This layer is NEVER imported by Client Components
 
-export async function getPostById(id: string) {
+export async function getPostById(id) {
   const session = await getSession();
   if (!session) throw new AuthError('Unauthenticated');
 
@@ -1432,32 +1464,34 @@ EXPOSE 3000
 CMD ["node", "server.js"]
 ```
 
-```tsx
-// next.config.ts — enable standalone output
-const config: NextConfig = {
+```javascript
+// next.config.js — enable standalone output
+const config = {
   output: 'standalone',
 };
+module.exports = config;
 ```
 
 ### ISR in Self-Hosted Environments
 
 Self-hosted ISR requires a **shared cache backend** (since multiple server instances each have their own local cache):
 
-```tsx
-// next.config.ts — Custom cache handler
-const config: NextConfig = {
+```javascript
+// next.config.js — Custom cache handler
+const config = {
   cacheHandler: require.resolve('./cache-handler.js'),
   cacheMaxMemorySize: 0, // Disable in-memory caching
 };
+module.exports = config;
 ```
 
 Use libraries like `@neshca/cache-handler` to back Next.js cache with Redis.
 
 ### Environment-Specific Config
 
-```tsx
-// next.config.ts
-const config: NextConfig = {
+```javascript
+// next.config.js
+const config = {
   env: {
     APP_VERSION: process.env.npm_package_version,
   },
@@ -1484,6 +1518,7 @@ const config: NextConfig = {
     ];
   },
 };
+module.exports = config;
 ```
 
 ---
@@ -1494,7 +1529,8 @@ const config: NextConfig = {
 
 #### `useActionState` (formerly `useFormState`)
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 'use client';
 import { useActionState } from 'react';
 
@@ -1510,7 +1546,8 @@ function Form() {
 
 #### `useOptimistic`
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 'use client';
 import { useOptimistic } from 'react';
 
@@ -1533,7 +1570,8 @@ function LikeButton({ post }) {
 
 React 19 ships with the React Compiler, which automatically memoizes components. You no longer need to manually use `useMemo`, `useCallback`, or `React.memo` in most cases.
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 // Before React Compiler
 const ExpensiveComponent = React.memo(({ data }) => {
   const processed = useMemo(() => process(data), [data]);
@@ -1551,12 +1589,13 @@ function ExpensiveComponent({ data }) {
 
 #### `use()` Hook (Data Reading in Client Components)
 
-```tsx
+```jsx
+// React/JSX — requires React environment
 'use client';
 import { use } from 'react';
 
 // Pass a Promise to a Client Component from a Server Component
-function ClientComponent({ dataPromise }: { dataPromise: Promise<Data> }) {
+function ClientComponent({ dataPromise }) {
   const data = use(dataPromise); // Suspense-compatible — suspends until resolved
   return <div>{data.name}</div>;
 }
@@ -1693,12 +1732,13 @@ Key transition points to teach:
 
 ### Route Segment Config
 
-```tsx
-export const dynamic = 'auto' | 'force-dynamic' | 'error' | 'force-static';
-export const revalidate = false | 0 | number;
-export const fetchCache = 'auto' | 'force-no-store' | 'force-cache' | 'default-no-store' | 'default-cache';
-export const runtime = 'nodejs' | 'edge';
-export const preferredRegion = 'auto' | 'global' | 'home' | string | string[];
+```javascript
+// Next.js App Router — requires Next.js project
+export const dynamic = 'auto'; // Or 'force-dynamic', 'error', 'force-static'
+export const revalidate = false; // Or number
+export const fetchCache = 'auto'; // Or 'force-no-store', 'force-cache', 'default-no-store', 'default-cache'
+export const runtime = 'nodejs'; // Or 'edge'
+export const preferredRegion = 'auto'; // Or 'global', 'home', string, string[]
 ```
 
 ### Key Next.js APIs
