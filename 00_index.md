@@ -13,8 +13,10 @@
 | 03 | [03_ui_performance_optimization.md](./03_ui_performance_optimization.md) | Memoization, lazy loading, code splitting, debounce/throttle, AbortController, virtual lists | ~30KB |
 | 04 | [04_security_complete.md](./04_security_complete.md) | XSS, CSRF, iFrame protection, rate limiting, httpOnly cookies, SQL injection, CORS | ~39KB |
 | 05 | [05_backend_performance_database.md](./05_backend_performance_database.md) | Scaling, load balancers, caching, BullMQ, EXPLAIN ANALYZE, indexing, N+1, materialized views | ~40KB |
+| 06 | [06_typescript_design_patterns.md](./06_typescript_design_patterns.md) | TypeScript (type vs interface, generics, utility types, advanced patterns), SOLID, Design Patterns, Testing | ~20KB |
+| 07 | [07_accessibility_css_cicd_system_design.md](./07_accessibility_css_cicd_system_design.md) | Web Accessibility (a11y/WCAG), CSS Architecture, GitHub Actions CI/CD, System Design for Next.js | ~25KB |
 
-**Total preparation material: ~210KB of senior-level technical content**
+**Total preparation material: ~295KB of senior-level technical content across 8 documents**
 
 ---
 
