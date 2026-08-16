@@ -1613,6 +1613,269 @@ export default function Page() {
 
 ---
 
+## 25. Internationalization (i18n) in Next.js
+
+Next.js provides locale-aware routing and formatting capabilities. The recommended standard in App Router is `next-intl`.
+
+### Built-in i18n Routing (Pages Router) vs App Router Routing
+
+```javascript
+// Pages Router (next.config.js)
+module.exports = {
+  i18n: {
+    locales: ['en', 'fr', 'es', 'ar'],
+    defaultLocale: 'en',
+    localeDetection: true, // Auto-detects from browser Accept-Language header
+  },
+};
+```
+
+### App Router Implementation with `next-intl`
+
+In App Router, locale routing is implemented via dynamic root segments: `app/[locale]/layout.js`.
+
+```javascript
+// messages/en.json
+// { "Index": { "title": "Senior Engineer Portal", "welcome": "Welcome back, {user}!" } }
+
+// messages/fr.json
+// { "Index": { "title": "Portail d'ingénieur senior", "welcome": "Bienvenue, {user}!" } }
+
+// i18n/request.js — Request configuration
+import { getRequestConfig } from 'next-intl/server';
+
+export default getRequestConfig(async ({ locale }) => {
+  return {
+    messages: (await import(`../messages/${locale}.json`)).default,
+  };
+});
+```
+
+```jsx
+// app/[locale]/layout.js — Root Locale Layout
+import { NextIntlClientProvider } from 'next-intl';
+import { getMessages } from 'next-intl/server';
+
+const RTL_LOCALES = ['ar', 'he', 'fa'];
+
+export default async function LocaleLayout({ children, params }) {
+  const { locale } = await params;
+  const messages = await getMessages();
+  const direction = RTL_LOCALES.includes(locale) ? 'rtl' : 'ltr';
+
+  return (
+    <html lang={locale} dir={direction}>
+      <body>
+        <NextIntlClientProvider messages={messages}>
+          {children}
+        </NextIntlClientProvider>
+      </body>
+    </html>
+  );
+}
+```
+
+```jsx
+// app/[locale]/page.js — Server Component with Translations
+import { useTranslations } from 'next-intl';
+
+export default function HomePage() {
+  const t = useTranslations('Index');
+
+  return (
+    <main>
+      <h1>{t('title')}</h1>
+      <p>{t('welcome', { user: 'Yogesh' })}</p>
+    </main>
+  );
+}
+
+// Generate static routes for all supported locales at build time
+export function generateStaticParams() {
+  return [{ locale: 'en' }, { locale: 'fr' }, { locale: 'es' }, { locale: 'ar' }];
+}
+```
+
+---
+
+## 26. Parallel Routes & Intercepting Routes
+
+### Parallel Routes (`@slot`)
+
+Parallel Routes let you render multiple independent pages simultaneously inside the same layout (split-pane interfaces, conditional dashboards, interactive modals).
+
+```
+app/
+├── layout.js              ← receives `children`, `analytics`, and `notifications`
+├── page.js                ← default main children
+├── @analytics/
+│   ├── page.js            ← analytics slot
+│   └── loading.js         ← independent loading skeleton for analytics
+└── @notifications/
+    ├── page.js            ← notifications slot
+    └── error.js           ← independent error boundary for notifications
+```
+
+```jsx
+// app/layout.js — Parallel slots rendered side-by-side
+import React, { Suspense } from 'react';
+
+export default function DashboardLayout({ children, analytics, notifications }) {
+  return (
+    <div className="dashboard-grid">
+      <section className="main-content">{children}</section>
+      <aside className="analytics-pane">
+        <Suspense fallback={<p>Loading analytics...</p>}>
+          {analytics}
+        </Suspense>
+      </aside>
+      <aside className="notifications-pane">
+        <Suspense fallback={<p>Loading notifications...</p>}>
+          {notifications}
+        </Suspense>
+      </aside>
+    </div>
+  );
+}
+```
+
+### Route Interception (`(.)`, `(..)`)
+
+Route Interception allows loading a route from another part of the application inside the current layout context (e.g. opening a photo inside a modal from a feed, while sharing the URL for direct navigation).
+
+```
+app/
+├── feed/
+│   ├── page.js                    ← Photo feed page
+│   └── @modal/
+│       └── (.)photo/[id]/
+│           └── page.js            ← Intercepts /photo/[id] when navigating FROM /feed
+└── photo/
+    └── [id]/
+        └── page.js                ← Full page view when directly accessed or refreshed
+```
+
+```jsx
+// app/feed/@modal/(.)photo/[id]/page.js — Intercepted Modal View
+import { Modal } from '@/components/Modal';
+
+export default async function InterceptedPhotoModal({ params }) {
+  const { id } = await params;
+  const photo = await getPhotoById(id);
+
+  return (
+    <Modal>
+      <img src={photo.url} alt={photo.title} style={{ maxWidth: '100%' }} />
+      <h2>{photo.title}</h2>
+    </Modal>
+  );
+}
+```
+
+---
+
+## 27. `next/image` Deep Dive & Layout Shift Prevention
+
+`next/image` extends HTML `<img>` with automatic modern format conversion (WebP/AVIF), viewport resizing, blur placeholder loading, and visual stability (Zero CLS).
+
+```jsx
+// React/JSX — requires Next.js environment
+import Image from 'next/image';
+
+export function ProductHero({ product }) {
+  return (
+    <div className="hero-container" style={{ position: 'relative', height: '400px' }}>
+      {/* 1. LCP Priority Image (above the fold) */}
+      <Image
+        src={product.imageUrl}
+        alt={product.name}
+        fill                           // Fills parent container (parent must be relative)
+        priority                       // Disables lazy loading, preloads in <head>
+        quality={85}                   // WebP/AVIF quality level
+        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+        style={{ objectFit: 'cover' }}
+      />
+    </div>
+  );
+}
+
+export function ThumbnailImage({ src, alt }) {
+  return (
+    // 2. Fixed Dimension with Blur Placeholder
+    <Image
+      src={src}
+      alt={alt}
+      width={300}
+      height={200}
+      placeholder="blur"
+      blurDataURL="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      loading="lazy"
+    />
+  );
+}
+```
+
+**Senior Rules for `next/image`:**
+1. **Always provide `sizes` when using `fill`:** Without `sizes`, Next.js defaults to `100vw`, forcing mobile devices to download oversized desktop images.
+2. **Never mark non-LCP images as `priority`:** Priority preloading steals network bandwidth from critical CSS and JavaScript bundles.
+3. **Configure `remotePatterns` strictly:** Avoid wildcards in `next.config.js` to protect against image optimization server SSRF vulnerabilities.
+
+---
+
+## 28. `next/font` & FOUT / FOIT Elimination
+
+`next/font` downloads Google or local font files at build time, self-hosts them with the deployment bundle, and automatically calculates fallback metrics to eliminate Layout Shift and Flash of Unstyled Text.
+
+```javascript
+// app/layout.js — Configured at root
+import { Inter, Playfair_Display } from 'next/font/google';
+import localFont from 'next/font/local';
+
+// Google Variable Font
+const inter = Inter({
+  subsets: ['latin'],
+  display: 'swap',
+  variable: '--font-inter',
+});
+
+// Google Static Serif Font
+const playfair = Playfair_Display({
+  subsets: ['latin'],
+  weight: ['400', '700'],
+  variable: '--font-playfair',
+});
+
+// Self-hosted Custom Font
+const customFont = localFont({
+  src: [
+    { path: '../public/fonts/Custom-Regular.woff2', weight: '400', style: 'normal' },
+    { path: '../public/fonts/Custom-Bold.woff2', weight: '700', style: 'normal' }
+  ],
+  variable: '--font-custom',
+});
+
+export default function RootLayout({ children }) {
+  return (
+    <html lang="en" className={`${inter.variable} ${playfair.variable} ${customFont.variable}`}>
+      <body className="font-sans antialiased">{children}</body>
+    </html>
+  );
+}
+```
+
+```css
+/* globals.css — Reference font variables directly */
+body {
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-playfair), Georgia, serif;
+}
+```
+
+---
+
 ## 21. Senior-Level Interview Q&A Bank
 
 ### Architecture & Fundamentals

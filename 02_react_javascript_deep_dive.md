@@ -1416,6 +1416,424 @@ function* fibonacci() {
 
 ---
 
+## PART A (EXPANDED): ADVANCED REACT PATTERNS
+
+### React Portals
+
+A Portal renders children into a DOM node that exists **outside** the parent component's DOM hierarchy — while still keeping it inside React's component tree (events still bubble normally).
+
+**Why it matters:** Modals, tooltips, dropdowns, and notifications need to escape `overflow: hidden` or `z-index` stacking contexts of their parent containers.
+
+```jsx
+// React/JSX — requires React environment
+import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
+
+function Modal({ isOpen, onClose, children }) {
+  if (!isOpen) return null;
+
+  // Renders into document.body, not inside the parent div
+  return createPortal(
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-content" onClick={e => e.stopPropagation()}>
+        {children}
+        <button onClick={onClose}>Close</button>
+      </div>
+    </div>,
+    document.body // Portal target: any DOM node
+  );
+}
+
+// Usage — even though Modal is inside a div with overflow:hidden,
+// it renders directly in body and appears above everything
+function App() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ overflow: 'hidden', position: 'relative' }}>
+      <button onClick={() => setOpen(true)}>Open Modal</button>
+      <Modal isOpen={open} onClose={() => setOpen(false)}>
+        <h2>I escaped overflow:hidden!</h2>
+      </Modal>
+    </div>
+  );
+}
+```
+
+**Key insight:** Event bubbling follows the React tree, NOT the DOM tree. A click inside a Portal will still bubble to its React parent — useful for event delegation and closing modals on outside clicks.
+
+```jsx
+// React/JSX — requires React environment
+function Parent() {
+  const handleClick = () => console.log('Parent caught the click via React bubbling!');
+  return (
+    <div onClick={handleClick}>
+      {createPortal(
+        <button>Click me inside Portal</button>,
+        document.body
+      )}
+    </div>
+  );
+}
+```
+
+**Interview Q: Why not just use `position: fixed`?**
+> Fixed positioning solves the visual stacking problem but doesn't escape CSS transforms (which create a new containing block for fixed elements), filter/perspective effects, or nested stacking contexts. Portals place the element directly under `document.body` in the real DOM.
+
+---
+
+### `forwardRef` + `useImperativeHandle`
+
+**`forwardRef`** lets a parent pass a `ref` down through a component to one of its child DOM elements or sub-components.
+
+**`useImperativeHandle`** lets you customize *what* gets exposed on that ref — instead of exposing the raw DOM node, you expose a controlled, encapsulated API.
+
+```jsx
+// React/JSX — requires React environment
+import React, { useRef, forwardRef, useImperativeHandle } from 'react';
+
+// WITHOUT useImperativeHandle: ref points directly to raw <input> DOM node
+const BasicInput = forwardRef(function BasicInput(props, ref) {
+  return <input ref={ref} {...props} />;
+});
+
+// WITH useImperativeHandle: parent can ONLY call what we explicitly expose
+const SmartInput = forwardRef(function SmartInput(props, ref) {
+  const inputRef = useRef(null);
+
+  useImperativeHandle(ref, () => ({
+    // Only expose these specific methods to parent
+    focus() {
+      inputRef.current.focus();
+    },
+    clear() {
+      inputRef.current.value = '';
+      inputRef.current.focus();
+    },
+    getValue() {
+      return inputRef.current.value;
+    }
+    // Parent cannot access raw DOM methods like inputRef.current.remove()
+  }), []); // Dependency array
+
+  return <input ref={inputRef} {...props} />;
+});
+
+// Parent usage
+function Form() {
+  const inputRef = useRef(null);
+
+  const handleSubmit = () => {
+    const value = inputRef.current.getValue(); // Custom imperative API
+    console.log('Value:', value);
+    inputRef.current.clear(); // Reset after submit
+  };
+
+  return (
+    <div>
+      <SmartInput ref={inputRef} placeholder="Type something..." />
+      <button onClick={handleSubmit}>Submit</button>
+    </div>
+  );
+}
+```
+
+> **Senior Insight:** `useImperativeHandle` should be used sparingly — it deviates from the declarative React data-flow paradigm. Use it ONLY for inherently imperative behaviors: `.focus()`, `.scrollIntoView()`, media controls (`.play()`, `.pause()`), or resetting canvas/complex state.
+
+---
+
+### `flushSync` — Escaping Batching for Synchronous Updates
+
+React 18 batches all state updates by default (inside handlers, timeouts, promises). `flushSync` forces React to immediately re-render and flush DOM updates synchronously.
+
+```jsx
+// React/JSX — requires React environment
+import React, { useState, useRef } from 'react';
+import { flushSync } from 'react-dom';
+
+function MessageList() {
+  const [messages, setMessages] = useState(['Hello', 'World']);
+  const listRef = useRef(null);
+
+  const handleAddMessage = (newMsg) => {
+    // WITHOUT flushSync: React batches this update, so listRef.current
+    // has not updated its scrollHeight when we try to scroll on the next line!
+    flushSync(() => {
+      setMessages((prev) => [...prev, newMsg]); // React renders synchronously here
+    });
+
+    // NOW the DOM is guaranteed to be updated
+    listRef.current.scrollTop = listRef.current.scrollHeight;
+  };
+
+  return (
+    <div>
+      <ul ref={listRef} style={{ height: '150px', overflowY: 'auto' }}>
+        {messages.map((m, i) => <li key={i}>{m}</li>)}
+      </ul>
+      <button onClick={() => handleAddMessage(`Message ${Date.now()}`)}>
+        Add & Auto-Scroll
+      </button>
+    </div>
+  );
+}
+```
+
+> **Senior Insight:** `flushSync` hurts performance because it breaks batching and causes synchronous rendering cascades. Use it ONLY when you must read or manipulate the DOM immediately after state changes (measuring layout coordinates, auto-scrolling to newly appended items).
+
+---
+
+### React Profiler API
+
+The `<Profiler>` component measures render timing programmatically — ideal for automated performance audits, CI regression tests, or production telemetry.
+
+```jsx
+// React/JSX — requires React environment
+import React, { Profiler } from 'react';
+
+// onRender callback receives detailed phase & timing metrics
+function onRenderCallback(id, phase, actualDuration, baseDuration, startTime, commitTime) {
+  console.log(`[Profiler] Component: ${id}`);
+  console.log(`  Phase: ${phase}`);             // 'mount' or 'update'
+  console.log(`  Actual Duration: ${actualDuration.toFixed(2)}ms`); // Time spent rendering
+  console.log(`  Base Duration: ${baseDuration.toFixed(2)}ms`);     // Estimated unmemoized time
+  console.log(`  Start Time: ${startTime.toFixed(2)}ms`);
+  console.log(`  Commit Time: ${commitTime.toFixed(2)}ms`);
+
+  if (actualDuration > 16.67) {
+    console.warn(`Frame drop warning (>16ms) in ${id}: ${actualDuration.toFixed(2)}ms`);
+  }
+}
+
+function ProductList({ products }) {
+  return (
+    <Profiler id="ProductList" onRender={onRenderCallback}>
+      <ul>
+        {products.map(p => <li key={p.id}>{p.name}</li>)}
+      </ul>
+    </Profiler>
+  );
+}
+```
+
+---
+
+### React 19: `useActionState`
+
+`useActionState` manages the state of Server Actions or async mutations, replacing boilerplate `loading`, `error`, and `data` states.
+
+```jsx
+// React 19 + Next.js App Router
+import { useActionState } from 'react';
+
+// Server Action function
+async function updateProfile(prevState, formData) {
+  'use server';
+  const name = formData.get('name');
+  if (!name || name.length < 3) {
+    return { success: false, error: 'Name must be at least 3 characters' };
+  }
+  // Simulate database update
+  return { success: true, error: null, name };
+}
+
+function ProfileForm() {
+  const [state, formAction, isPending] = useActionState(
+    updateProfile,
+    { success: false, error: null, name: '' } // Initial state
+  );
+
+  return (
+    <form action={formAction}>
+      <input name="name" placeholder="Enter name" defaultValue={state.name} />
+      {state.error && <p style={{ color: 'red' }}>{state.error}</p>}
+      {state.success && <p style={{ color: 'green' }}>Profile updated successfully!</p>}
+      <button type="submit" disabled={isPending}>
+        {isPending ? 'Saving...' : 'Save Profile'}
+      </button>
+    </form>
+  );
+}
+```
+
+---
+
+### `React.Children` & Compound Components
+
+`React.Children` provides utilities (`map`, `forEach`, `count`, `only`, `toArray`) for safely manipulating the `children` prop in reusable UI compound component systems.
+
+```jsx
+// React/JSX — requires React environment
+import React, { useState } from 'react';
+
+function Tabs({ children, defaultIndex = 0 }) {
+  const [activeIndex, setActiveIndex] = useState(defaultIndex);
+
+  // Safely flatten and filter children
+  const childrenArray = React.Children.toArray(children);
+
+  return (
+    <div className="tabs-container">
+      <div role="tablist" style={{ display: 'flex', gap: '8px' }}>
+        {React.Children.map(children, (child, index) => {
+          if (!React.isValidElement(child)) return null;
+          return (
+            <button
+              role="tab"
+              aria-selected={activeIndex === index}
+              onClick={() => setActiveIndex(index)}
+              style={{ fontWeight: activeIndex === index ? 'bold' : 'normal' }}
+            >
+              {child.props.label}
+            </button>
+          );
+        })}
+      </div>
+      <div role="tabpanel" style={{ marginTop: '12px' }}>
+        {childrenArray[activeIndex]}
+      </div>
+    </div>
+  );
+}
+
+function Tab({ label, children }) {
+  return <div>{children}</div>;
+}
+
+// Usage
+function App() {
+  return (
+    <Tabs defaultIndex={0}>
+      <Tab label="Profile"><h3>Profile Settings</h3></Tab>
+      <Tab label="Security"><h3>Security & 2FA</h3></Tab>
+      <Tab label="Billing"><h3>Billing History</h3></Tab>
+    </Tabs>
+  );
+}
+```
+
+---
+
+## PART B (EXPANDED): MODERN JAVASCRIPT
+
+### `structuredClone()` — Native Deep Clone
+
+Native deep cloning algorithm available in Node.js 17+ and all modern browsers. Eliminates the limitations of `JSON.parse(JSON.stringify())`.
+
+```javascript
+// Native deep cloning in JavaScript
+const original = {
+  name: 'Alice',
+  joined: new Date('2024-01-15'),     // JSON.stringify corrupts Date to string
+  roles: new Set(['admin', 'editor']), // JSON.stringify corrupts Set to {}
+  preferences: new Map([['theme', 'dark']]), // JSON.stringify corrupts Map to {}
+  meta: { version: 1 }
+};
+
+// 1. Deep clone preserving native types
+const cloned = structuredClone(original);
+
+console.log(cloned.joined instanceof Date);          // true
+console.log(cloned.roles.has('admin'));              // true
+console.log(cloned.preferences.get('theme'));        // 'dark'
+
+// 2. Mutation safety
+cloned.meta.version = 2;
+console.log(original.meta.version);                  // 1 (original untouched)
+
+// 3. Handles circular references cleanly (JSON.stringify throws TypeError)
+const circular = { id: 101 };
+circular.self = circular;
+const clonedCircular = structuredClone(circular);
+console.log(clonedCircular.self.id);                 // 101
+```
+
+---
+
+### `WeakRef` + `FinalizationRegistry` — Memory Management & GC-Friendly Caches
+
+A `WeakRef` lets you hold a reference to an object without preventing garbage collection. `FinalizationRegistry` lets you request a callback when an object has been garbage collected.
+
+```javascript
+// GC-friendly in-memory cache
+const memoryCache = new Map(); // key -> WeakRef(object)
+
+const cleanupRegistry = new FinalizationRegistry((key) => {
+  console.log(`[GC] Cleaned up cached object for key: ${key}`);
+  memoryCache.delete(key);
+});
+
+function cacheItem(key, largeObject) {
+  memoryCache.set(key, new WeakRef(largeObject));
+  cleanupRegistry.register(largeObject, key);
+}
+
+function getItem(key) {
+  const ref = memoryCache.get(key);
+  if (!ref) return null;
+
+  const cachedValue = ref.deref(); // Returns object if still in RAM, undefined if GC'd
+  if (cachedValue) {
+    console.log(`[Cache Hit] Item ${key} retrieved from RAM`);
+    return cachedValue;
+  }
+
+  console.log(`[Cache Miss] Item ${key} was garbage collected`);
+  memoryCache.delete(key);
+  return null;
+}
+
+// Test usage
+let userSession = { id: 101, token: 'xyz_secret_token_data' };
+cacheItem('session:101', userSession);
+
+console.log(getItem('session:101')); // { id: 101, token: 'xyz_secret_token_data' }
+userSession = null; // Eligible for garbage collection
+```
+
+---
+
+### Async Generators + `for await...of` — Streaming Data
+
+Async generators combine generators with promises, yielding values asynchronously over time. This is the foundation of streaming APIs, large paginated responses, and Server-Sent Events.
+
+```javascript
+// Async generator: fetches paginated API pages one at a time on demand
+async function* fetchPaginatedRecords(endpoint, pageSize = 2) {
+  let page = 1;
+  let hasMore = true;
+
+  while (hasMore) {
+    console.log(`[Network] Fetching page ${page}...`);
+    // Simulated async fetch
+    await new Promise(r => setTimeout(r, 100));
+    const records = [
+      { id: (page - 1) * pageSize + 1, name: `Record ${(page - 1) * pageSize + 1}` },
+      { id: (page - 1) * pageSize + 2, name: `Record ${(page - 1) * pageSize + 2}` }
+    ];
+
+    for (const record of records) {
+      yield record; // Emits one record at a time to the consumer
+    }
+
+    page++;
+    if (page > 3) hasMore = false; // Limit to 3 pages for demo
+  }
+}
+
+// Consumer: for await...of processes records without loading entire dataset into RAM
+async function processStream() {
+  console.log('--- Starting Stream Consumption ---');
+  for await (const record of fetchPaginatedRecords('/api/items', 2)) {
+    console.log(`Processed: ${record.name}`);
+  }
+  console.log('--- Finished Stream ---');
+}
+
+processStream();
+```
+
+---
+
 ## Senior-Level Q&A
 
 **Q: Explain why `useEffect` is NOT the same as `componentDidMount + componentDidUpdate + componentWillUnmount`.**

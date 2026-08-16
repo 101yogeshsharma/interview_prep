@@ -1192,6 +1192,213 @@ my-company/
 
 ---
 
+## PART B (EXPANDED): CSS CUSTOM PROPERTIES & MODERN SELECTORS
+
+### CSS Custom Properties (Variables) — Complete Architectural Guide
+
+CSS Custom Properties are reactive, inheritable, scoped, and dynamically readable/writable by JavaScript.
+
+```css
+/* 1. Global Design System Tokens (:root scope) */
+:root {
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-surface: #ffffff;
+  --color-text: #0f172a;
+  --space-unit: 8px;
+  --radius-md: 8px;
+  --font-base: system-ui, -apple-system, sans-serif;
+}
+
+/* 2. Dynamic Dark Mode Theming (Zero JavaScript required!) */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-surface: #0f172a;
+    --color-text: #f8fafc;
+    --color-primary: #3b82f6;
+  }
+}
+
+/* 3. Class/Attribute override for manual theme toggle */
+[data-theme='dark'] {
+  --color-surface: #0f172a;
+  --color-text: #f8fafc;
+  --color-primary: #3b82f6;
+}
+
+/* 4. Component-Level Locally Scoped Variables */
+.btn {
+  /* Local default values */
+  --btn-bg: var(--color-primary);
+  --btn-color: #ffffff;
+  --btn-padding: calc(var(--space-unit) * 1.5) calc(var(--space-unit) * 3);
+
+  background-color: var(--btn-bg);
+  color: var(--btn-color);
+  padding: var(--btn-padding);
+  border-radius: var(--radius-md);
+  border: none;
+  font-family: var(--font-base);
+  cursor: pointer;
+}
+
+.btn-secondary {
+  --btn-bg: #e2e8f0;
+  --btn-color: #1e293b;
+}
+
+.btn-danger {
+  --btn-bg: #ef4444;
+  --btn-color: #ffffff;
+}
+```
+
+```javascript
+// JavaScript Integration: Reading & Writing CSS Variables dynamically
+
+// 1. Read computed CSS variable
+const rootStyles = getComputedStyle(document.documentElement);
+const primaryColor = rootStyles.getPropertyValue('--color-primary').trim();
+console.log('Current primary color:', primaryColor);
+
+// 2. Dynamically modify CSS variable from JavaScript (instant runtime theme update)
+function applyBrandTheme(hexColor) {
+  document.documentElement.style.setProperty('--color-primary', hexColor);
+  console.log(`[Theme] Updated --color-primary to ${hexColor}`);
+}
+
+// 3. Coordinate mouse position with radial gradient spotlight
+window.addEventListener('pointermove', (e) => {
+  document.documentElement.style.setProperty('--cursor-x', `${e.clientX}px`);
+  document.documentElement.style.setProperty('--cursor-y', `${e.clientY}px`);
+});
+```
+
+### CSS `@scope` — Component Scoping Without Class Name Gymnastics
+
+The `@scope` rule allows scoping styles to a specific DOM subtree, preventing style leakage without requiring CSS Modules or BEM conventions.
+
+```css
+/* Basic Scoped Block: only matches inside <article class="post-card"> */
+@scope (.post-card) {
+  h2 {
+    font-size: 1.5rem;
+    color: var(--color-primary);
+  }
+
+  p {
+    line-height: 1.6;
+    color: var(--color-text);
+  }
+
+  a {
+    text-decoration: underline;
+  }
+}
+
+/* Donut Scoping (Lower Boundary): styles apply inside .card EXCEPT inside .card-media */
+@scope (.card) to (.card-media) {
+  img {
+    border-radius: 4px;
+  }
+  p {
+    font-size: 0.95rem;
+  }
+}
+```
+
+---
+
+## PART C (EXPANDED): RELEASES & VISUAL TESTING
+
+### Changesets — Automated SemVer & Changelog in Monorepos
+
+Changesets solves the multi-package version coordination problem in modern monorepos (pnpm/turborepo workspaces).
+
+```bash
+# 1. Initialize Changesets
+pnpm add -Dw @changesets/cli
+pnpm changeset init
+
+# 2. Developer Workflow: Generate changeset after feature work
+pnpm changeset
+# Interactive prompt asks:
+# - Which packages should be bumped? (@my-org/ui, @my-org/utils)
+# - Major, Minor, or Patch? (minor)
+# - Summary of change? ("Added accessible Modal and Portals")
+# -> Generates a markdown file in .changeset/cool-dragons-fly.md
+
+# 3. CI Versioning & Release Workflow
+pnpm changeset version # Reads .changeset/*.md files, bumps package.json files, generates CHANGELOG.md
+pnpm changeset publish # Publishes updated packages to npm registry
+```
+
+```yaml
+# .github/workflows/release.yml
+name: Release Packages
+on:
+  push:
+    branches: [main]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: pnpm install --frozen-lockfile
+      - name: Create Release Pull Request or Publish to NPM
+        uses: changesets/action@v1
+        with:
+          publish: pnpm changeset publish
+          version: pnpm changeset version
+          commit: 'chore(release): version packages'
+          title: 'chore(release): version packages'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+```
+
+### Chromatic — Visual Regression Testing in CI/CD
+
+Chromatic runs automated pixel-by-pixel regression testing on Storybook components across Chrome, Firefox, Safari, and Edge.
+
+```bash
+# Install Chromatic
+pnpm add -D chromatic
+
+# Run visual build against project token
+pnpm chromatic --project-token=ch_project_token_here --exit-zero-on-changes
+```
+
+```yaml
+# .github/workflows/chromatic.yml
+name: Chromatic Visual Regression Testing
+on: [push, pull_request]
+
+jobs:
+  visual-testing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Full git history required for baseline diffing
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: pnpm install --frozen-lockfile
+      - name: Run Chromatic
+        uses: chromaui/action@latest
+        with:
+          projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
+          onlyChanged: true # Turbo mode: only tests stories touched by the PR!
+          autoAcceptChanges: 'main' # Automatically accepts changes on main branch
+```
+
+---
+
 ## References
 - [WCAG 2.1 Guidelines](https://www.w3.org/TR/WCAG21/)
 - [ARIA Authoring Practices Guide](https://www.w3.org/WAI/ARIA/apg/)

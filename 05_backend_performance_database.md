@@ -1408,6 +1408,240 @@ ORDER BY duration DESC;
 
 ---
 
+## PART A (EXPANDED): MESSAGE BROKERS, STREAMING & CONNECTION POOLING
+
+### Kafka vs RabbitMQ vs BullMQ — Architectural Comparison
+
+| Dimension | Apache Kafka | RabbitMQ | BullMQ (Redis-based) |
+|---|---|---|---|
+| **Architecture** | Distributed append-only commit log | AMQP smart-broker / dumb-consumer | In-memory atomic data structures (ZSET, Stream) |
+| **Message Model** | Pub/Sub event streaming with partitions | Queue-based message routing (Direct, Topic, Fanout) | Job queues with delayed, repeatable, priority tasks |
+| **Retention** | Time/Size-based (days, months, persistent) | Transient (consumed messages are dropped) | TTL-based with auto-cleanup of completed jobs |
+| **Replayability** | **Yes** — Consumers rewind offset pointer | **No** — Once acked, message is gone | **No** — Once completed, removed or archived |
+| **Throughput** | 1,000,000+ msg/sec | 50,000 - 100,000 msg/sec | 10,000 - 30,000 jobs/sec |
+| **Ordering** | Guaranteed **per partition** (by key) | Guaranteed **per queue** | Priority or FIFO |
+| **Ideal For** | Event sourcing, activity feeds, stream analytics, multi-consumer pipelines | Enterprise message routing, complex delivery semantics | Web app async background jobs, emails, webhooks, video transcodes |
+
+### Apache Kafka Implementation with Node.js (`kafkajs`)
+
+```javascript
+// Node.js Kafka Producer & Consumer
+const { Kafka } = require('kafkajs');
+
+const kafka = new Kafka({
+  clientId: 'order-service',
+  brokers: ['localhost:9092'],
+});
+
+// 1. Producer: emits events to a partitioned topic
+const producer = kafka.producer();
+
+async function publishOrderCreatedEvent(order) {
+  await producer.connect();
+  await producer.send({
+    topic: 'orders',
+    messages: [
+      {
+        // Key determines the partition: guarantees all events for the same customer
+        // are processed strictly in chronological order!
+        key: order.customerId,
+        value: JSON.stringify({
+          eventId: crypto.randomUUID(),
+          eventType: 'ORDER_CREATED',
+          timestamp: Date.now(),
+          data: order,
+        }),
+      },
+    ],
+  });
+  console.log(`[Kafka] Order event published for ${order.id}`);
+}
+
+// 2. Consumer: runs inside inventory or analytics service
+const consumer = kafka.consumer({ groupId: 'inventory-group' });
+
+async function startInventoryConsumer() {
+  await consumer.connect();
+  await consumer.subscribe({ topic: 'orders', fromBeginning: false });
+
+  await consumer.run({
+    eachMessage: async ({ topic, partition, message }) => {
+      const event = JSON.parse(message.value.toString());
+      console.log(`[Kafka Consumer] Partition ${partition} Offset ${message.offset}`);
+      console.log(`Processing ${event.eventType} for Order: ${event.data.id}`);
+      // Deduplication check via eventId before processing
+    },
+  });
+}
+```
+
+### RabbitMQ Implementation with Node.js (`amqplib`)
+
+```javascript
+// Node.js RabbitMQ Producer & Consumer
+const amqp = require('amqplib');
+
+async function publishNotification(task) {
+  const connection = await amqp.connect('amqp://localhost:5672');
+  const channel = await connection.createChannel();
+
+  const queue = 'task_notifications';
+  // durable: true ensures queue survives broker reboot
+  await channel.assertQueue(queue, { durable: true });
+
+  channel.sendToQueue(
+    queue,
+    Buffer.from(JSON.stringify(task)),
+    { persistent: true } // Message written to disk
+  );
+
+  console.log('[RabbitMQ] Sent task to queue');
+  await channel.close();
+  await connection.close();
+}
+
+async function startNotificationWorker() {
+  const connection = await amqp.connect('amqp://localhost:5672');
+  const channel = await connection.createChannel();
+
+  const queue = 'task_notifications';
+  await channel.assertQueue(queue, { durable: true });
+
+  // Fair dispatch: only deliver 1 unacked message to this worker at a time
+  channel.prefetch(1);
+
+  channel.consume(queue, async (msg) => {
+    if (!msg) return;
+    try {
+      const task = JSON.parse(msg.content.toString());
+      console.log(`[Worker] Processing notification for ${task.userId}`);
+
+      // Acknowledge successful processing
+      channel.ack(msg);
+    } catch (err) {
+      console.error('Worker failed, requeueing:', err);
+      // nack with requeue=true
+      channel.nack(msg, false, true);
+    }
+  });
+}
+```
+
+---
+
+### gRPC & Protocol Buffers in Microservice Architecture
+
+gRPC leverages HTTP/2 multiplexed streams and binary Protocol Buffers serialization — resulting in 7-10x higher serialization speed and up to 50% smaller payload sizes compared to JSON over REST.
+
+```protobuf
+// user.proto
+syntax = "proto3";
+
+package user;
+
+service UserService {
+  rpc GetUser (UserRequest) returns (UserResponse);
+  rpc StreamAuditLogs (AuditFilter) returns (stream AuditLogEntry);
+}
+
+message UserRequest {
+  string user_id = 1;
+}
+
+message UserResponse {
+  string id = 1;
+  string name = 2;
+  string email = 3;
+  bool is_active = 4;
+}
+
+message AuditFilter {
+  string organization_id = 1;
+}
+
+message AuditLogEntry {
+  string timestamp = 1;
+  string action = 2;
+}
+```
+
+```javascript
+// server.js — Node.js gRPC Service Implementation
+const grpc = require('@grpc/grpc-js');
+const protoLoader = require('@grpc/proto-loader');
+
+const packageDef = protoLoader.loadSync('user.proto');
+const proto = grpc.loadPackageDefinition(packageDef).user;
+
+const server = new grpc.Server();
+
+server.addService(proto.UserService.service, {
+  // Unary RPC handler
+  getUser: (call, callback) => {
+    const userId = call.request.user_id;
+    // Fast in-memory lookup or DB query
+    callback(null, {
+      id: userId,
+      name: 'Yogesh Sharma',
+      email: 'yogesh@example.com',
+      is_active: true,
+    });
+  },
+
+  // Server Streaming RPC handler
+  streamAuditLogs: (call) => {
+    const orgId = call.request.organization_id;
+    console.log(`Streaming audit logs for org: ${orgId}`);
+
+    const interval = setInterval(() => {
+      call.write({
+        timestamp: new Date().toISOString(),
+        action: `USER_LOGIN_EVENT_${Date.now()}`,
+      });
+    }, 500);
+
+    // Stop after 3 seconds
+    setTimeout(() => {
+      clearInterval(interval);
+      call.end();
+    }, 3000);
+  },
+});
+
+server.bindAsync('0.0.0.0:50051', grpc.ServerCredentials.createInsecure(), () => {
+  console.log('gRPC microservice running on port 50051');
+});
+```
+
+---
+
+### PgBouncer Connection Pooling — Deep Dive
+
+Because PostgreSQL assigns a dedicated operating system process (~10MB RAM overhead) per active connection, a cluster of 50 Node.js instances with 20 connections each generates 1,000 simultaneous processes, exhausting system RAM and driving CPU context-switching through the roof.
+
+#### PgBouncer Modes
+
+| Mode | How it Works | Multi-Statement Transactions | Session State (SET, Temp Tables) | Recommended For |
+|---|---|---|---|---|
+| **Session Pooling** | Connection held for entire duration of client socket connection | ✅ Yes | ✅ Yes | Legacy apps, apps with prepared statements |
+| **Transaction Pooling** | Connection returned to pool immediately upon `COMMIT` or `ROLLBACK` | ✅ Yes | ❌ No (resets per txn) | **Modern Next.js / Node.js standard** |
+| **Statement Pooling** | Connection returned after single SQL statement | ❌ No | ❌ No | Simple logging or telemetry readouts |
+
+#### Pool Sizing Formula
+
+$$\text{Optimal Connections} = (\text{CPU Cores} \times 2) + \text{Spindle / Disk Count}$$
+
+> For an 8-core DB server with SSD: $(8 \times 2) + 1 = \mathbf{17\text{ connections}}$. 50 app instances connect to PgBouncer, and PgBouncer multiplexes all traffic over 20-30 actual PostgreSQL backend processes.
+
+```javascript
+// Prisma Connection Configuration with PgBouncer
+// .env
+// DATABASE_URL="postgresql://user:password@pgbouncer-host:6432/mydb?pgbouncer=true&connection_limit=25"
+// DIRECT_URL="postgresql://user:password@postgres-direct:5432/mydb" // For migrations only!
+```
+
+---
+
 ## Senior-Level Q&A Bank
 
 **Q1: We're experiencing a Cache Stampede when a popular item expires. How do you solve it?**

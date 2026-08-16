@@ -1381,6 +1381,180 @@ console.log("Remember to log safely!");
 
 ---
 
+## PART C2: ABAC — ATTRIBUTE-BASED ACCESS CONTROL & TOKEN REVOCATION
+
+### RBAC vs ABAC
+
+| Dimension | RBAC (Role-Based) | ABAC (Attribute-Based) |
+|---|---|---|
+| **Logic** | `user.role === 'admin'` | `user.dept === resource.dept && resource.status === 'draft' && time < 18:00` |
+| **Granularity** | Coarse (role level) | Fine (user, resource, environment attributes) |
+| **Flexibility** | Low — requires creating new roles for subtle rule differences | High — dynamic boolean policy functions |
+| **Complexity** | Simple | Requires policy engine and context evaluation |
+| **Use Case** | Standard B2B dashboards | Multi-tenant SaaS, healthcare, finance, strict compliance |
+
+### ABAC Policy Engine Implementation
+
+```javascript
+// policyEngine.js — Pure JavaScript Policy Engine
+const policies = {
+  // Can a user edit a document?
+  'document:edit': (user, document) => {
+    // 1. Super-admins can edit anything
+    if (user.role === 'admin') return true;
+
+    // 2. Authors can edit their own drafts
+    if (document.authorId === user.id && document.status === 'draft') return true;
+
+    // 3. Department editors can edit pending articles within their department
+    if (user.role === 'editor' && user.department === document.department && document.status === 'pending') {
+      return true;
+    }
+
+    return false;
+  },
+
+  // Can a user view financial payroll?
+  'payroll:view': (user, record) => {
+    if (user.role === 'hr') return true;
+    if (record.employeeId === user.id) return true; // Own salary
+    if (user.role === 'manager' && user.managedDepartment === record.department) return true;
+    return false;
+  }
+};
+
+function can(user, action, resource) {
+  const policy = policies[action];
+  if (!policy) return false;
+  return policy(user, resource);
+}
+
+// Usage in Next.js Server Action
+async function updateDocumentAction(docId, newContent) {
+  'use server';
+  const user = await getCurrentSessionUser(); // { id: 'u1', role: 'editor', department: 'engineering' }
+  const doc = await db.document.findUnique({ where: { id: docId } });
+
+  if (!can(user, 'document:edit', doc)) {
+    throw new Error('403 Forbidden: You do not satisfy the ABAC policy for this resource');
+  }
+
+  return await db.document.update({
+    where: { id: docId },
+    data: { content: newContent, updatedAt: new Date() }
+  });
+}
+```
+
+### Row-Level Security (RLS) in PostgreSQL for Multi-Tenant ABAC
+
+PostgreSQL allows evaluating security policies per-row directly at the database engine level, preventing data leaks even if application code forgets a `WHERE tenant_id = ...` filter.
+
+```sql
+-- 1. Enable RLS on the table
+ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
+
+-- 2. Define policy using PostgreSQL session variables
+CREATE POLICY tenant_isolation_policy ON documents
+  FOR ALL
+  USING (
+    tenant_id = current_setting('app.current_tenant_id', true)::uuid
+    OR current_setting('app.user_role', true) = 'super_admin'
+  );
+```
+
+```javascript
+// Prisma / pg Node.js middleware applying RLS context per request
+async function executeWithRLS(tenantId, role, callback) {
+  return await prisma.$transaction(async (tx) => {
+    // Set local session settings scoped ONLY to this transaction
+    await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.user_role', ${role}, true)`;
+
+    // Run application query — database automatically enforces RLS
+    return await callback(tx);
+  });
+}
+```
+
+---
+
+### JWT Refresh Token Revocation Strategies
+
+Since signed JWTs are stateless and cannot be remotely "un-signed", revocation requires a server-side verification layer.
+
+#### Strategy 1: Redis Deny-List / JTI Blocklist (Fastest O(1))
+
+When a user logs out or changes password, add the token's unique ID (`jti`) to Redis with a TTL equal to the token's remaining lifespan.
+
+```javascript
+// Node.js Express / Route Handler
+const jwt = require('jsonwebtoken');
+
+// On Logout:
+async function logoutHandler(req, res) {
+  const token = req.cookies.access_token;
+  if (!token) return res.json({ success: true });
+
+  const decoded = jwt.decode(token);
+  const remainingSeconds = decoded.exp - Math.floor(Date.now() / 1000);
+
+  if (remainingSeconds > 0) {
+    // Add jti to Redis with automatic TTL expiration
+    await redis.set(`blocklist:${decoded.jti}`, '1', 'EX', remainingSeconds);
+  }
+
+  res.clearCookie('access_token');
+  res.clearCookie('refresh_token');
+  return res.json({ message: 'Logged out successfully' });
+}
+
+// On Incoming Requests:
+async function authMiddleware(req, res, next) {
+  const token = req.cookies.access_token;
+  if (!token) return res.status(401).json({ error: 'No token' });
+
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET);
+
+    // Check Redis blocklist
+    const isRevoked = await redis.exists(`blocklist:${payload.jti}`);
+    if (isRevoked) {
+      return res.status(401).json({ error: 'Token has been revoked' });
+    }
+
+    req.user = payload;
+    next();
+  } catch (err) {
+    return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+}
+```
+
+#### Strategy 2: User Token Version (Global "Log out from all devices")
+
+```javascript
+// Database Schema: User { id, email, tokenVersion: 1 }
+
+function issueAccessToken(user) {
+  return jwt.sign(
+    { sub: user.id, tokenVersion: user.tokenVersion },
+    process.env.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+}
+
+// Single database increment invalidates ALL active tokens across ALL devices instantly
+async function revokeAllUserSessions(userId) {
+  await db.user.update({
+    where: { id: userId },
+    data: { tokenVersion: { increment: 1 } }
+  });
+}
+```
+
+---
+
 ## PART D: SECURITY CHECKLIST & SENIOR Q&A
 
 ### Comprehensive Security Review Checklist
